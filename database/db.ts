@@ -6,6 +6,22 @@ import { watchTurso } from './turso-watchdog'
 let _db: Database.Database | null = null
 
 /**
+ * Conexión a Turso vencida: después de suspender el equipo (o de muchos minutos
+ * sin grabar) la conexión que la réplica tiene abierta puede estar muerta sin
+ * que se note, y la próxima escritura espera una respuesta que nunca llega (la
+ * ventana queda congelada; pasó en la Mac el 06/11 y el 12/11). Antes de grabar
+ * se abre una conexión nueva si pasó más de IDLE_RECONNECT_MS sin hablar con
+ * Turso o si el equipo volvió de una suspensión.
+ */
+const IDLE_RECONNECT_MS = 5 * 60 * 1000
+let forceReconnect = false
+
+/** El equipo volvió de una suspensión: renovar la conexión antes de la próxima escritura. */
+export function markTursoStale(): void {
+  forceReconnect = true
+}
+
+/**
  * Driver de la base:
  * - `better-sqlite3` (default): archivo SQLite local en DB_PATH.
  * - `libsql`: se activa con DB_DRIVER=libsql o con TURSO_DATABASE_URL. Con
@@ -49,7 +65,11 @@ export function getDb(): Database.Database {
 }
 
 interface CompatContext {
-  db: { inTransaction: boolean; sync(): unknown }
+  db: { sync(): unknown }
+  /** Transacción abierta en la conexión vigente (la conexión puede renovarse). */
+  inTx(): boolean
+  /** Renueva la conexión a Turso si quedó vieja (ver IDLE_RECONNECT_MS). */
+  ensureFresh(kind: 'write' | 'sync'): void
   replica: boolean
   originalPrepare: (sql: string) => unknown
   txStatements: Map<string, CompatStatement> | null
@@ -74,25 +94,60 @@ function openLibsql(resolvedPath: string): Database.Database {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const Libsql = require('libsql')
   const syncUrl = process.env.TURSO_DATABASE_URL
+  const openReplica = () => new Libsql(resolvedPath, {
+    syncUrl,
+    authToken: process.env.TURSO_AUTH_TOKEN ?? '',
+    syncPeriod: Number(process.env.TURSO_SYNC_PERIOD ?? 2),
+    // Sin readYourWrites cada escritura no espera traerse el cambio: se
+    // sincroniza una sola vez al terminar la escritura suelta o el COMMIT.
+    readYourWrites: process.env.TURSO_READ_YOUR_WRITES === '1',
+  })
   // Al abrir, la réplica se baja de Turso lo que le falte (la primera vez, toda la base).
-  const db = syncUrl
-    ? watchTurso('abrir base', () => new Libsql(resolvedPath, {
-        syncUrl,
-        authToken: process.env.TURSO_AUTH_TOKEN ?? '',
-        syncPeriod: Number(process.env.TURSO_SYNC_PERIOD ?? 2),
-        // Sin readYourWrites cada escritura no espera traerse el cambio: se
-        // sincroniza una sola vez al terminar la escritura suelta o el COMMIT.
-        readYourWrites: process.env.TURSO_READ_YOUR_WRITES === '1',
-      }))
-    : new Libsql(resolvedPath)
+  const db = syncUrl ? watchTurso('abrir base', openReplica) : new Libsql(resolvedPath)
+
+  // Conexión vigente. Al renovarla se cambia el manejador interno de `db`
+  // (db.db), así todo el código sigue usando el mismo objeto; `inTransaction`
+  // en cambio quedó atado al primer manejador, por eso se consulta acá.
+  let conn: { inTransaction: boolean } = db
+  const lastUse = { write: Date.now(), sync: Date.now() }
+  const ensureFresh = (kind: 'write' | 'sync') => {
+    if (!syncUrl || conn.inTransaction) return
+    const now = Date.now()
+    const last = kind === 'write' ? lastUse.write : Math.max(lastUse.write, lastUse.sync)
+    const idle = now - last
+    if (forceReconnect || idle > IDLE_RECONNECT_MS) {
+      const reason = forceReconnect ? 'el equipo volvió de una suspensión' : `${Math.round(idle / 60000)} min sin ${kind === 'write' ? 'grabar' : 'sincronizar'}`
+      const fresh = watchTurso('reconectar', openReplica)
+      const old = db.db
+      db.db = fresh.db
+      conn = fresh
+      forceReconnect = false
+      try {
+        // La vieja puede tener una sincronización trabada; cerrarla es inmediato.
+        Libsql.prototype.close.call({ db: old })
+      } catch (err) {
+        console.warn('[turso] No se pudo cerrar la conexión anterior:', err)
+      }
+      console.log(`[turso] Conexión renovada (${reason})`)
+    }
+    // Se marca antes de la operación: la sincronización que sigue a una
+    // escritura no debe volver a renovar.
+    lastUse[kind] = Date.now()
+  }
 
   if (syncUrl) {
     // Cada viaje a Turso congela la ventana mientras dura: se mide y, si se
     // traba, queda anotado en el registro (ver turso-watchdog.ts).
     const rawSync = db.sync.bind(db)
-    db.sync = () => watchTurso('sincronizar réplica', rawSync)
+    db.sync = () => {
+      ensureFresh('sync')
+      return watchTurso('sincronizar réplica', rawSync)
+    }
     const rawExec = db.exec.bind(db)
-    db.exec = (sql: string) => watchTurso(`exec: ${sqlLabel(sql)}`, () => rawExec(sql))
+    db.exec = (sql: string) => {
+      ensureFresh('write')
+      return watchTurso(`exec: ${sqlLabel(sql)}`, () => rawExec(sql))
+    }
     db.sync()
   } else {
     db.pragma('journal_mode = WAL')
@@ -109,6 +164,8 @@ function openLibsql(resolvedPath: string): Database.Database {
   // (closeDb + getDb, ej. al restaurar un backup).
   const ctx: CompatContext = {
     db,
+    inTx: () => conn.inTransaction,
+    ensureFresh,
     replica: !!syncUrl,
     originalPrepare,
     // Sentencias preparadas dentro de la transacción en curso (solo réplica).
@@ -124,7 +181,7 @@ function openLibsql(resolvedPath: string): Database.Database {
     if (ctx.replica) {
       stmt.__sql = rewritten
       stmt.__ctx = ctx
-      if (ctx.txStatements && db.inTransaction && !ctx.txStatements.has(rewritten)) ctx.txStatements.set(rewritten, stmt)
+      if (ctx.txStatements && ctx.inTx() && !ctx.txStatements.has(rewritten)) ctx.txStatements.set(rewritten, stmt)
     }
     return stmt
   }
@@ -155,7 +212,7 @@ function openLibsql(resolvedPath: string): Database.Database {
       let fresh = ctx.txStatements?.get(stmt.__sql)
       if (!fresh) {
         fresh = ctx.originalPrepare(stmt.__sql) as CompatStatement
-        if (ctx.txStatements && ctx.db.inTransaction) ctx.txStatements.set(stmt.__sql, fresh)
+        if (ctx.txStatements && ctx.inTx()) ctx.txStatements.set(stmt.__sql, fresh)
       }
       fresh.pluckMode = stmt.pluckMode
       return fresh
@@ -166,11 +223,13 @@ function openLibsql(resolvedPath: string): Database.Database {
         const ctx = this.__ctx
         const exec = () => {
           const result = original.apply(target(this), fixArgs(this, args))
-          if (ctx && method === 'run' && !ctx.db.inTransaction) ctx.db.sync()
+          if (ctx && method === 'run' && !ctx.inTx()) ctx.db.sync()
           return result
         }
+        if (!ctx || method !== 'run') return exec()
         // Una escritura en la réplica va a Turso (y después sincroniza).
-        return ctx && method === 'run' ? watchTurso(`escritura: ${sqlLabel(this.__sql ?? '')}`, exec) : exec()
+        if (!ctx.inTx()) ctx.ensureFresh('write')
+        return watchTurso(`escritura: ${sqlLabel(this.__sql ?? '')}`, exec)
       }
     }
     const originalGet = statementProto.get
@@ -186,7 +245,7 @@ function openLibsql(resolvedPath: string): Database.Database {
   db.transaction = (fn: (...args: unknown[]) => unknown) => {
     if (typeof fn !== 'function') throw new TypeError('Expected first argument to be a function')
     const wrap = (mode: string) => (...args: unknown[]) => {
-      if (db.inTransaction) {
+      if (ctx.inTx()) {
         const name = `sp_${++savepointSeq}`
         db.exec(`SAVEPOINT ${name}`)
         try {
@@ -210,7 +269,7 @@ function openLibsql(resolvedPath: string): Database.Database {
         // En una réplica embebida la transacción vive en Turso: si el error la
         // cerró allá, el ROLLBACK falla y no debe tapar el error original.
         try {
-          if (db.inTransaction) db.exec('ROLLBACK')
+          if (ctx.inTx()) db.exec('ROLLBACK')
         } catch (rollbackErr) {
           console.error('[db] ROLLBACK falló:', rollbackErr)
         }
@@ -232,7 +291,13 @@ function openLibsql(resolvedPath: string): Database.Database {
     db.exec(`VACUUM INTO '${destPath.replace(/'/g, "''")}'`)
   }
 
-  return db as Database.Database
+  if (!syncUrl) return db as Database.Database
+  // `db.inTransaction` de libsql quedó atado al primer manejador: tras renovar
+  // la conexión consultarlo tira abajo el proceso (panic de libsql). Se responde
+  // con la conexión vigente.
+  return new Proxy(db, {
+    get: (target, prop, receiver) => (prop === 'inTransaction' ? conn.inTransaction : Reflect.get(target, prop, receiver)),
+  }) as Database.Database
 }
 
 /** Comienzo de una sentencia para el registro (sin valores: van como parámetros). */

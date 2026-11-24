@@ -1,7 +1,9 @@
-import { app, BrowserWindow, shell, dialog, protocol, net } from 'electron'
+import { app, BrowserWindow, shell, dialog, protocol, net, powerMonitor } from 'electron'
 import path from 'path'
 import { config as dotenvConfig } from 'dotenv'
-import { getDb, closeDb } from '../database/db'
+import fs from 'fs'
+import { getDb, closeDb, markTursoStale } from '../database/db'
+import { armTursoRestart, tursoRestartMarker } from '../database/turso-watchdog'
 import { runMigrations } from '../database/migrate'
 import { registerAllIpcHandlers } from './ipc/index'
 import { initPrincipalService } from './modules/principal/service'
@@ -145,6 +147,51 @@ async function bootstrap(): Promise<void> {
   }
 
   await createWindow()
+
+  // A partir de acá, si una grabación queda trabada esperando a Turso, la app
+  // se reinicia sola (database/turso-watchdog.ts) en vez de quedar congelada.
+  armTursoRestart()
+  notifyTursoRestart()
+}
+
+/** Si la app se reinició sola por una espera trabada, avisa qué revisar. */
+function notifyTursoRestart(): void {
+  const marker = tursoRestartMarker()
+  if (!marker || !fs.existsSync(marker)) return
+  let info: { at?: string; secs?: number; label?: string } = {}
+  try {
+    info = JSON.parse(fs.readFileSync(marker, 'utf8'))
+  } catch { /* se avisa igual */ }
+  try { fs.unlinkSync(marker) } catch { /* nada */ }
+  const what = describeTursoOperation(info.label ?? '')
+  void dialog.showMessageBox({
+    type: 'warning',
+    title: 'La app se reinició',
+    message: 'Se perdió la conexión con la base de datos y la app se reinició sola.',
+    detail:
+      `Se estaba grabando: ${what}.\n\n` +
+      'Puede que se haya grabado o no. Revisá si está antes de volver a cargarlo, así no queda duplicado.',
+    buttons: ['Entendido'],
+  })
+}
+
+function describeTursoOperation(label: string): string {
+  const table = /(?:INTO|UPDATE|FROM)\s+(\w+)/i.exec(label)?.[1] ?? ''
+  const names: Record<string, string> = {
+    finance_movements: 'un movimiento de Finanzas',
+    finance_transfers: 'una transferencia de Finanzas',
+    sales: 'una venta',
+    sale_items: 'una venta',
+    products: 'un producto',
+    web_products: 'un producto del Catálogo Web',
+    web_banners: 'un banner web',
+    stock_movements: 'un movimiento de stock',
+    cash_register_sessions: 'la caja',
+  }
+  if (names[table]) return names[table]
+  if (/^(exec: (BEGIN|COMMIT|SAVEPOINT|RELEASE))/.test(label)) return 'una operación con varios pasos (por ejemplo una venta o un ingreso de mercadería)'
+  if (label.startsWith('sincronizar') || label.startsWith('reconectar')) return 'nada (estaba actualizando datos)'
+  return 'la última operación que hiciste'
 }
 
 // Protocolo para servir imágenes del catálogo web sin pasar por IPC
@@ -158,6 +205,12 @@ void app.whenReady().then(async () => {
     // Con la base compartida, si a esta PC le falta la foto la trae de la base.
     const filePath = imagePath(filename)
     return net.fetch(`file:///${filePath.replace(/\\/g, '/')}`)
+  })
+  // Al volver de una suspensión la conexión a Turso suele quedar muerta: se
+  // renueva antes de la próxima grabación (database/db.ts).
+  powerMonitor.on('resume', () => {
+    console.log('[turso] El equipo volvió de una suspensión')
+    markTursoStale()
   })
   await bootstrap()
 })
