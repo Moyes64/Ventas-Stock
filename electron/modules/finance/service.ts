@@ -101,9 +101,15 @@ function feeLabels(paymentMethod: FeePaymentMethod): { categoria: string; prefij
   return { categoria: COMISION_MP_CATEGORIA, prefijo: `Comisión MP (${paymentMethod.toUpperCase()})` }
 }
 
-/** FISERV acredita (vía transferencia manual) al día hábil siguiente; el resto, en el momento. */
+/**
+ * FISERV acredita (vía transferencia manual) al día hábil siguiente al lote; el resto, en
+ * el momento. Un lote cerrado en sábado, domingo o feriado FISERV lo toma como del primer
+ * día hábil y lo paga un día hábil después (ej. sábado → martes; verificado con las
+ * acreditaciones reales de las ventas #318 y #336, noviembre 2026).
+ */
 function accreditationDate(paymentMethod: string, fecha: string, holidays: ReadonlySet<string>): string | null {
-  return FISERV_PAYMENT_METHODS.has(paymentMethod) ? nextBusinessDay(fecha, holidays) : null
+  if (!FISERV_PAYMENT_METHODS.has(paymentMethod)) return null
+  return nextBusinessDay(sameOrNextBusinessDay(fecha, holidays), holidays)
 }
 
 function round2(n: number): number {
