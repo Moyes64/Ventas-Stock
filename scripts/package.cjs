@@ -94,6 +94,21 @@ console.log(`\n[package] Versión: ${appVersion}\n`)
 // ---------------------------------------------------------------------------
 run(bin('electron-vite'), ['build'])
 
+// Si la ruta de la carpeta llega con otra forma (ej. desde Git Bash), Rollup puede
+// meter DOS copias de los módulos en dist/main/index.js: cada una con su propia
+// conexión a la base y su propio estado (ej. "No hay PC principal" al facturar
+// con la PC principal ya elegida, 1.1.267). Si pasa, cortar acá.
+{
+  const mainBundle = fs.readFileSync(path.join(root, 'dist', 'main', 'index.js'), 'utf8')
+  if (/function getDb\$\d+\(/.test(mainBundle)) {
+    console.error(
+      '\n[package] ERROR: dist/main/index.js tiene módulos duplicados (getDb$1). ' +
+        'Empaquetá desde PowerShell o cmd, no desde Git Bash.\n'
+    )
+    process.exit(1)
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 2. Rebuild native modules (better-sqlite3) against the correct Electron ABI
 // ---------------------------------------------------------------------------
