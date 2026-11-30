@@ -84,6 +84,20 @@ try {
             ]);
             $stats['categories']++;
         }
+
+        // Las categorías borradas o desactivadas en el sistema ya no vienen en el
+        // payload: se quitan de la web (antes quedaban huérfanas, con 0 artículos).
+        $catIds = array_values(array_filter(array_map(
+            fn($c) => isset($c['id']) ? (int)$c['id'] : 0, $payload['webCategories']
+        )));
+        if ($catIds) {
+            $in = implode(',', array_fill(0, count($catIds), '?'));
+            $pdo->prepare("UPDATE web_products SET web_category_id=NULL WHERE web_category_id IS NOT NULL AND web_category_id NOT IN ($in)")
+                ->execute($catIds);
+            $stmtDelCat = $pdo->prepare("DELETE FROM web_categories WHERE id NOT IN ($in)");
+            $stmtDelCat->execute($catIds);
+            $stats['categories_removed'] = $stmtDelCat->rowCount();
+        }
     }
 
     // ── Productos ──────────────────────────────────────────────────────────
