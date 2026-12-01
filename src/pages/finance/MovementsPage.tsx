@@ -115,8 +115,9 @@ export default function MovementsPage() {
   const [transferSaving, setTransferSaving] = useState(false)
   const [transferError, setTransferError] = useState<string | null>(null)
 
-  // Acreditación manual anticipada de un pendiente
-  const [accreditingId, setAccreditingId] = useState<number | null>(null)
+  // Cambio manual de la fecha de acreditación de un ingreso (adelantar o postergar).
+  // La clave distingue dónde está abierto el editor: 'pending-<id>' o 'row-<id>'.
+  const [accreditingKey, setAccreditingKey] = useState<string | null>(null)
   const [accreditDate, setAccreditDate] = useState('')
   const [accreditSaving, setAccreditSaving] = useState(false)
   const [accreditError, setAccreditError] = useState<string | null>(null)
@@ -449,30 +450,53 @@ export default function MovementsPage() {
     }
   }
 
-  function startAccredit(p: FinancePendingAccreditation) {
-    setAccreditingId(p.movementId)
-    setAccreditDate(today < p.fechaAcreditacion ? today : p.fechaAcreditacion)
+  function startAccredit(key: string, defaultDate: string) {
+    setAccreditingKey(key)
+    setAccreditDate(defaultDate)
     setAccreditError(null)
   }
 
   function cancelAccredit() {
-    setAccreditingId(null)
+    setAccreditingKey(null)
     setAccreditError(null)
   }
 
-  async function confirmAccredit(p: FinancePendingAccreditation) {
+  async function confirmAccredit(movementId: number) {
     setAccreditSaving(true)
     setAccreditError(null)
     try {
-      await finance.accreditMovement(p.movementId, accreditDate)
-      setAccreditingId(null)
+      await finance.accreditMovement(movementId, accreditDate)
+      setAccreditingKey(null)
       await loadPending()
       await loadMovements()
     } catch (err) {
-      setAccreditError(err instanceof Error ? err.message : 'Error al acreditar el movimiento')
+      setAccreditError(err instanceof Error ? err.message : 'Error al cambiar la fecha de acreditación')
     } finally {
       setAccreditSaving(false)
     }
+  }
+
+  function renderAccreditEditor(movementId: number, minFecha: string) {
+    return (
+      <div className="inline-accredit">
+        <input
+          type="date"
+          value={accreditDate}
+          min={minFecha}
+          onChange={e => setAccreditDate(e.target.value)}
+          className="input"
+        />
+        <button
+          className="btn btn-primary btn-sm"
+          onClick={() => { void confirmAccredit(movementId) }}
+          disabled={accreditSaving || !accreditDate}
+          title="Guardar la nueva fecha de acreditación (la comisión vinculada se corre con el ingreso)"
+        >
+          {accreditSaving ? '⏳' : '✓'}
+        </button>
+        <button className="btn btn-sm" onClick={cancelAccredit} disabled={accreditSaving}>✕</button>
+      </div>
+    )
   }
 
   const currency = (n: number) =>
@@ -1088,36 +1112,33 @@ export default function MovementsPage() {
                   <td><span className="badge badge--warning">{formatDate(p.fechaAcreditacion)}</span></td>
                   <td>{p.descripcion}</td>
                   <td>
-                    {accreditingId === p.movementId ? (
-                      <div className="inline-accredit">
-                        <input
-                          type="date"
-                          value={accreditDate}
-                          min={p.fecha}
-                          max={p.fechaAcreditacion}
-                          onChange={e => setAccreditDate(e.target.value)}
-                          className="input"
-                        />
-                        <button
-                          className="btn btn-primary btn-sm"
-                          onClick={() => { void confirmAccredit(p) }}
-                          disabled={accreditSaving}
-                        >
-                          {accreditSaving ? '⏳' : '✓'}
-                        </button>
-                        <button className="btn btn-sm" onClick={cancelAccredit} disabled={accreditSaving}>✕</button>
-                      </div>
+                    {accreditingKey === `pending-${p.movementId}` ? (
+                      renderAccreditEditor(p.movementId, p.fecha)
                     ) : (
-                      <button className="btn btn-secondary btn-sm" onClick={() => startAccredit(p)}>
-                        ✅ Acreditar
-                      </button>
+                      <>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => startAccredit(`pending-${p.movementId}`, today < p.fechaAcreditacion ? today : p.fechaAcreditacion)}
+                          title="Ya entró la plata: marcarlo como acreditado (por defecto hoy)"
+                        >
+                          ✅ Acreditar
+                        </button>
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          style={{ marginLeft: 6 }}
+                          onClick={() => startAccredit(`pending-${p.movementId}`, p.fechaAcreditacion)}
+                          title="Postergar o adelantar la fecha en que entra la plata"
+                        >
+                          📅 Cambiar fecha
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {accreditError && <p className="error">{accreditError}</p>}
+          {accreditError && accreditingKey?.startsWith('pending-') && <p className="error">{accreditError}</p>}
         </div>
       )}
 
@@ -1219,10 +1240,27 @@ export default function MovementsPage() {
                         {m.tipo === 'egreso' ? '−' : '+'}{currency(m.monto)}
                       </td>
                       <td>
-                        {m.fechaAcreditacion ? (
-                          <span className={`badge badge--${m.fechaAcreditacion > today ? 'warning' : 'success'}`}>
-                            {m.fechaAcreditacion > today ? `Pendiente · ${formatDate(m.fechaAcreditacion)}` : `Acreditado · ${formatDate(m.fechaAcreditacion)}`}
-                          </span>
+                        {m.fechaAcreditacion && m.tipo === 'ingreso' && accreditingKey === `row-${m.id}` ? (
+                          <>
+                            {renderAccreditEditor(m.id, m.fecha)}
+                            {accreditError && <span className="error">{accreditError}</span>}
+                          </>
+                        ) : m.fechaAcreditacion ? (
+                          <>
+                            <span className={`badge badge--${m.fechaAcreditacion > today ? 'warning' : 'success'}`}>
+                              {m.fechaAcreditacion > today ? `Pendiente · ${formatDate(m.fechaAcreditacion)}` : `Acreditado · ${formatDate(m.fechaAcreditacion)}`}
+                            </span>
+                            {m.tipo === 'ingreso' && (
+                              <button
+                                className="btn btn-sm"
+                                style={{ marginLeft: 4, padding: '0 6px' }}
+                                onClick={() => startAccredit(`row-${m.id}`, m.fechaAcreditacion ?? today)}
+                                title="Cambiar la fecha de acreditación (ej: no se hizo el cierre de lote FISERV). La comisión se corre con el ingreso."
+                              >
+                                ✏️
+                              </button>
+                            )}
+                          </>
                         ) : '—'}
                       </td>
                       <td>{m.userName ?? '—'}</td>

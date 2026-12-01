@@ -437,10 +437,10 @@ export class FinanceService {
   }
 
   /**
-   * Marca manualmente un ingreso pendiente como acreditado en una fecha puntual
-   * (por defecto hoy) — útil cuando la plata llega antes de la fecha estimada al
-   * cargar el movimiento (ej: Mercado Pago acredita un par de días antes). Solo
-   * permite adelantar la fecha, nunca postergarla más allá de lo ya indicado.
+   * Redefine la fecha de acreditación de un ingreso (por defecto hoy), adelantándola
+   * (ej: Mercado Pago acredita un par de días antes) o postergándola (ej: no se hizo
+   * el cierre de lote FISERV y el cobro entra un día después). La comisión vinculada
+   * se corre con él. Vale también para ingresos que ya figuran como acreditados.
    */
   accreditMovement(movementId: number, fecha?: string): FinanceMovement {
     const movement = this.repo.findMovementById(movementId)
@@ -449,15 +449,13 @@ export class FinanceService {
       throw new Error('Solo los ingresos pueden tener fecha de acreditación')
     }
     if (!movement.fechaAcreditacion) {
-      throw new Error('Este movimiento no tiene una acreditación pendiente')
+      throw new Error('Este movimiento no tiene fecha de acreditación')
     }
 
     const nuevaFecha = fecha ?? localToday()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(nuevaFecha)) throw new Error('Fecha inválida')
     if (nuevaFecha < movement.fecha) {
       throw new Error('La fecha de acreditación no puede ser anterior a la fecha del movimiento')
-    }
-    if (nuevaFecha > movement.fechaAcreditacion) {
-      throw new Error('La acreditación manual solo permite adelantar la fecha, no postergarla')
     }
 
     this.repo.accreditMovement(movementId, nuevaFecha)

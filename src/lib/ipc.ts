@@ -112,6 +112,7 @@ export const auth = {
 export const principal = {
   getStatus: () => electron.principal.getStatus() as Promise<PrincipalStatus>,
   setThisAsPrincipal: () => electron.principal.setThisAsPrincipal() as Promise<PrincipalStatus>,
+  requestAttention: () => electron.principal.requestAttention() as Promise<void>,
 }
 
 // Catalog

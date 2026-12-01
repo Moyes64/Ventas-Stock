@@ -35,6 +35,7 @@ const electronAPI = {
   principal: {
     getStatus: () => invoke('principal:getStatus'),
     setThisAsPrincipal: () => invoke('principal:setThisAsPrincipal'),
+    requestAttention: () => invoke('principal:requestAttention'),
   },
 
   // Catalog

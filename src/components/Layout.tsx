@@ -1,5 +1,6 @@
 import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
+import FiservLoteReminder from './FiservLoteReminder'
 import { useAuth } from '../context/AuthContext'
 import { canAccessPath } from '../lib/permissions'
 
@@ -23,6 +24,7 @@ export default function Layout() {
           </div>
         )}
       </main>
+      <FiservLoteReminder />
     </div>
   )
 }
