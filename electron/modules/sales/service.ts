@@ -212,26 +212,39 @@ export class SaleService {
     if (!sale) throw new Error(`Venta no encontrada: ${saleId}`)
 
     if (!input.isBlackSale) {
+      // Solo el pedido a ARCA va en el try: un error al guardar el resultado
+      // no es un rechazo de ARCA. Antes una factura ya autorizada quedaba como
+      // comprobante interno si fallaba la grabación del CAE (venta #364).
+      let caeResult: Awaited<ReturnType<InvoicingService['solicitarCAE']>>
       try {
-        const caeResult = await this.invoicingService.solicitarCAE(sale)
-
-        if (caeResult.success && caeResult.cae) {
-          this.saleRepo.updateStatus(sale.id, 'AUTHORIZED', {
-            cae: caeResult.cae,
-            caeVto: caeResult.caeVto ?? '',
-            invoiceNumber: caeResult.invoiceNumber ?? 0,
-            puntoVenta: caeResult.puntoVenta ?? 0,
-          })
-        } else {
-          this.saleRepo.updateStatus(sale.id, 'INTERNAL_RECEIPT')
-          if (caeResult.error) {
-            this.saleRepo.updateAfipError(sale.id, caeResult.error)
-          }
-        }
+        caeResult = await this.invoicingService.solicitarCAE(sale)
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : String(err)
+        caeResult = { success: false, error: `Error inesperado: ${errorMsg}` }
+      }
+
+      if (caeResult.success && caeResult.cae) {
+        const caeData = {
+          cae: caeResult.cae,
+          caeVto: caeResult.caeVto ?? '',
+          invoiceNumber: caeResult.invoiceNumber ?? 0,
+          puntoVenta: caeResult.puntoVenta ?? 0,
+        }
+        try {
+          this.saleRepo.updateStatus(sale.id, 'AUTHORIZED', caeData)
+        } catch (err) {
+          const detail = `factura ${caeData.puntoVenta}-${caeData.invoiceNumber}, CAE ${caeData.cae} (vto ${caeData.caeVto})`
+          console.error(`[sales] Venta #${sale.id} AUTORIZADA por ARCA (${detail}) pero no se pudo grabar el CAE:`, err)
+          throw new Error(
+            `La venta #${sale.id} se grabó y ARCA la autorizó (${detail}), pero no se pudo guardar el CAE. ` +
+            'No la vuelvas a cargar: avisá para completarla.'
+          )
+        }
+      } else {
         this.saleRepo.updateStatus(sale.id, 'INTERNAL_RECEIPT')
-        this.saleRepo.updateAfipError(sale.id, `Error inesperado: ${errorMsg}`)
+        if (caeResult.error) {
+          this.saleRepo.updateAfipError(sale.id, caeResult.error)
+        }
       }
     }
 

@@ -66,6 +66,8 @@ export function getDb(): Database.Database {
 
 interface CompatContext {
   db: { sync(): unknown }
+  /** Sincroniza tras grabar sin propagar errores (lo grabado ya está en Turso). */
+  syncAfterWrite(): void
   /** Transacción abierta en la conexión vigente (la conexión puede renovarse). */
   inTx(): boolean
   /** Renueva la conexión a Turso si quedó vieja (ver IDLE_RECONNECT_MS). */
@@ -110,26 +112,29 @@ function openLibsql(resolvedPath: string): Database.Database {
   // en cambio quedó atado al primer manejador, por eso se consulta acá.
   let conn: { inTransaction: boolean } = db
   const lastUse = { write: Date.now(), sync: Date.now() }
+  const reconnect = (reason: string) => {
+    const fresh = watchTurso('reconectar', openReplica)
+    const old = db.db
+    db.db = fresh.db
+    conn = fresh
+    forceReconnect = false
+    try {
+      // La vieja puede tener una sincronización trabada; cerrarla es inmediato.
+      Libsql.prototype.close.call({ db: old })
+    } catch (err) {
+      console.warn('[turso] No se pudo cerrar la conexión anterior:', err)
+    }
+    console.log(`[turso] Conexión renovada (${reason})`)
+  }
+  // Solo se renueva antes de grabar (lo que se colgaba) o al volver de una
+  // suspensión. Renovar también por "minutos sin sincronizar" abría una conexión
+  // nueva cada ~10 min sobre el mismo archivo local, cada una con su
+  // sincronización periódica, y terminó en WalConflict (04/12, venta #364).
   const ensureFresh = (kind: 'write' | 'sync') => {
     if (!syncUrl || conn.inTransaction) return
-    const now = Date.now()
-    const last = kind === 'write' ? lastUse.write : Math.max(lastUse.write, lastUse.sync)
-    const idle = now - last
-    if (forceReconnect || idle > IDLE_RECONNECT_MS) {
-      const reason = forceReconnect ? 'el equipo volvió de una suspensión' : `${Math.round(idle / 60000)} min sin ${kind === 'write' ? 'grabar' : 'sincronizar'}`
-      const fresh = watchTurso('reconectar', openReplica)
-      const old = db.db
-      db.db = fresh.db
-      conn = fresh
-      forceReconnect = false
-      try {
-        // La vieja puede tener una sincronización trabada; cerrarla es inmediato.
-        Libsql.prototype.close.call({ db: old })
-      } catch (err) {
-        console.warn('[turso] No se pudo cerrar la conexión anterior:', err)
-      }
-      console.log(`[turso] Conexión renovada (${reason})`)
-    }
+    const idle = Date.now() - lastUse.write
+    if (forceReconnect) reconnect('el equipo volvió de una suspensión')
+    else if (kind === 'write' && idle > IDLE_RECONNECT_MS) reconnect(`${Math.round(idle / 60000)} min sin grabar`)
     // Se marca antes de la operación: la sincronización que sigue a una
     // escritura no debe volver a renovar.
     lastUse[kind] = Date.now()
@@ -156,6 +161,30 @@ function openLibsql(resolvedPath: string): Database.Database {
   }
   db.pragma('foreign_keys = ON')
 
+  /**
+   * Sincronización que sigue a una escritura o a un COMMIT. La escritura ya
+   * quedó en Turso: si traerse el cambio a la réplica local falla (ej.
+   * WalConflict) no hay que informarlo como si la operación hubiera fallado —
+   * el 04/12 eso hizo que se volviera a confirmar una venta y quedara
+   * duplicada (#365). Se renueva la conexión, se reintenta una vez y, si
+   * igual falla, solo queda en el registro.
+   */
+  const syncAfterWrite = () => {
+    if (!syncUrl) return
+    try {
+      db.sync()
+    } catch (err) {
+      console.error('[turso] Falló la sincronización después de grabar (lo grabado ya está en Turso):', err)
+      try {
+        reconnect(`error al sincronizar: ${err instanceof Error ? err.message : String(err)}`)
+        db.sync()
+        console.log('[turso] Sincronización recuperada tras renovar la conexión')
+      } catch (retryErr) {
+        console.error('[turso] La sincronización sigue fallando; la réplica local puede estar desactualizada:', retryErr)
+      }
+    }
+  }
+
   // Contra Turso los parámetros con nombre (@x, :x, $x) llegan vacíos al
   // servidor: se reescriben a numerados (?1, ?2…) y el objeto se pasa como array.
   const originalPrepare = db.prepare.bind(db)
@@ -164,6 +193,7 @@ function openLibsql(resolvedPath: string): Database.Database {
   // (closeDb + getDb, ej. al restaurar un backup).
   const ctx: CompatContext = {
     db,
+    syncAfterWrite,
     inTx: () => conn.inTransaction,
     ensureFresh,
     replica: !!syncUrl,
@@ -223,7 +253,7 @@ function openLibsql(resolvedPath: string): Database.Database {
         const ctx = this.__ctx
         const exec = () => {
           const result = original.apply(target(this), fixArgs(this, args))
-          if (ctx && method === 'run' && !ctx.inTx()) ctx.db.sync()
+          if (ctx && method === 'run' && !ctx.inTx()) ctx.syncAfterWrite()
           return result
         }
         if (!ctx || method !== 'run') return exec()
@@ -263,7 +293,9 @@ function openLibsql(resolvedPath: string): Database.Database {
       try {
         const result = fn(...args)
         db.exec('COMMIT')
-        if (syncUrl) db.sync()
+        // No lanza: un error al sincronizar no debe intentar un ROLLBACK ni
+        // informar como fallida una transacción que ya quedó grabada.
+        syncAfterWrite()
         return result
       } catch (err) {
         // En una réplica embebida la transacción vive en Turso: si el error la
