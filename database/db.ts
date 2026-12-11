@@ -21,6 +21,20 @@ export function markTursoStale(): void {
   forceReconnect = true
 }
 
+let refreshFn: (() => void) | null = null
+
+/**
+ * Trae a la réplica local lo que otros equipos grabaron en Turso, aunque este
+ * equipo no grabe nada. La sincronización de fondo de libsql puede morir tras
+ * una suspensión y la reconexión solo ocurría al grabar: una PC que solo
+ * consulta (la Mac) se quedaba mostrando los datos del día anterior (03/12
+ * saldos, 11/12 ventas). Si volvió de una suspensión renueva la conexión antes;
+ * si falla, renueva y reintenta una vez. Nunca lanza. Sin réplica no hace nada.
+ */
+export function refreshReplica(): void {
+  refreshFn?.()
+}
+
 /**
  * Driver de la base:
  * - `better-sqlite3` (default): archivo SQLite local en DB_PATH.
@@ -169,12 +183,14 @@ function openLibsql(resolvedPath: string): Database.Database {
    * duplicada (#365). Se renueva la conexión, se reintenta una vez y, si
    * igual falla, solo queda en el registro.
    */
-  const syncAfterWrite = () => {
+  const syncAfterWrite = (refresh = false) => {
     if (!syncUrl) return
     try {
       db.sync()
     } catch (err) {
-      console.error('[turso] Falló la sincronización después de grabar (lo grabado ya está en Turso):', err)
+      console.error(refresh
+        ? '[turso] Falló el refresco periódico de la réplica:'
+        : '[turso] Falló la sincronización después de grabar (lo grabado ya está en Turso):', err)
       try {
         reconnect(`error al sincronizar: ${err instanceof Error ? err.message : String(err)}`)
         db.sync()
@@ -182,6 +198,13 @@ function openLibsql(resolvedPath: string): Database.Database {
       } catch (retryErr) {
         console.error('[turso] La sincronización sigue fallando; la réplica local puede estar desactualizada:', retryErr)
       }
+    }
+  }
+  if (syncUrl) {
+    refreshFn = () => {
+      // Con una transacción abierta no se toca la conexión.
+      if (conn.inTransaction) return
+      syncAfterWrite(true)
     }
   }
 
@@ -393,6 +416,7 @@ function namedToNumbered(sql: string): { sql: string; names: string[] } {
 /** Closes the database connection (call on app quit). */
 export function closeDb(): void {
   if (_db) {
+    refreshFn = null
     _db.close()
     _db = null
   }

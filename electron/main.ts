@@ -2,7 +2,7 @@ import { app, BrowserWindow, shell, dialog, protocol, net, powerMonitor } from '
 import path from 'path'
 import { config as dotenvConfig } from 'dotenv'
 import fs from 'fs'
-import { getDb, closeDb, markTursoStale } from '../database/db'
+import { getDb, closeDb, markTursoStale, refreshReplica, usingLibsql } from '../database/db'
 import { armTursoRestart, tursoRestartMarker } from '../database/turso-watchdog'
 import { runMigrations } from '../database/migrate'
 import { registerAllIpcHandlers } from './ipc/index'
@@ -194,6 +194,37 @@ function describeTursoOperation(label: string): string {
   return 'la última operación que hiciste'
 }
 
+/**
+ * Con la base compartida, la réplica local se refresca sola aunque este equipo
+ * no grabe nada (database/db.ts, refreshReplica): cada REPLICA_REFRESH_MS, al
+ * volver de una suspensión y al volver a la ventana si pasó más de
+ * FOCUS_REFRESH_MIN_MS. Cada refresco frena la app una fracción de segundo.
+ */
+const REPLICA_REFRESH_MS = 90 * 1000
+const FOCUS_REFRESH_MIN_MS = 30 * 1000
+const RESUME_REFRESH_DELAY_MS = 5 * 1000
+let lastReplicaRefresh = Date.now()
+
+function refreshNow(): void {
+  if (!usingLibsql()) return
+  lastReplicaRefresh = Date.now()
+  try {
+    refreshReplica()
+  } catch (err) {
+    console.error('[turso] Error al refrescar la réplica:', err)
+  }
+}
+
+function startReplicaRefresh(): void {
+  if (!usingLibsql() || !process.env.TURSO_DATABASE_URL) return
+  setInterval(() => {
+    if (Date.now() - lastReplicaRefresh >= REPLICA_REFRESH_MS - 1000) refreshNow()
+  }, REPLICA_REFRESH_MS)
+  app.on('browser-window-focus', () => {
+    if (Date.now() - lastReplicaRefresh >= FOCUS_REFRESH_MIN_MS) refreshNow()
+  })
+}
+
 // Protocolo para servir imágenes del catálogo web sin pasar por IPC
 protocol.registerSchemesAsPrivileged([
   { scheme: 'web-image', privileges: { secure: true, supportFetchAPI: true, bypassCSP: true } },
@@ -211,8 +242,11 @@ void app.whenReady().then(async () => {
   powerMonitor.on('resume', () => {
     console.log('[turso] El equipo volvió de una suspensión')
     markTursoStale()
+    // Unos segundos para que vuelva la red; después se trae lo nuevo.
+    setTimeout(() => refreshNow(), RESUME_REFRESH_DELAY_MS)
   })
   await bootstrap()
+  startReplicaRefresh()
 })
 
 app.on('window-all-closed', () => {
