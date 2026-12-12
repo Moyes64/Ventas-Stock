@@ -15,24 +15,37 @@ let _db: Database.Database | null = null
  */
 const IDLE_RECONNECT_MS = 5 * 60 * 1000
 let forceReconnect = false
+let forceReconnectReason = ''
 
 /** El equipo volvió de una suspensión: renovar la conexión antes de la próxima escritura. */
-export function markTursoStale(): void {
+export function markTursoStale(reason = 'el equipo volvió de una suspensión'): void {
   forceReconnect = true
+  forceReconnectReason = reason
 }
 
-let refreshFn: (() => void) | null = null
+/** Una sincronización en segundo plano que no terminó en este tiempo se da por trabada. */
+const BACKGROUND_STUCK_MS = 60 * 1000
+
+let refreshAsyncFn: (() => Promise<void>) | null = null
 
 /**
  * Trae a la réplica local lo que otros equipos grabaron en Turso, aunque este
- * equipo no grabe nada. La sincronización de fondo de libsql puede morir tras
- * una suspensión y la reconexión solo ocurría al grabar: una PC que solo
- * consulta (la Mac) se quedaba mostrando los datos del día anterior (03/12
- * saldos, 11/12 ventas). Si volvió de una suspensión renueva la conexión antes;
- * si falla, renueva y reintenta una vez. Nunca lanza. Sin réplica no hace nada.
+ * equipo no grabe nada (la sincronización de fondo de libsql puede morir tras
+ * una suspensión: la Mac mostraba los datos del día anterior, 03/12 y 11/12).
+ * Va en segundo plano: la espera a Turso no congela la ventana. Las
+ * sincronizaciones que no siguen a una escritura (subida a la web cada 5 min,
+ * refresco cada 90 s, al volver de una suspensión o a la ventana) congelaban la app entre 6 y 42 s cuando Turso tardaba, y el 10/12
+ * Windows la cerró por "no responde". Resuelve cuando la réplica quedó al día,
+ * cuando falla (queda en el registro) o a los timeoutMs (sigue de fondo). Nunca
+ * rechaza. Sin réplica resuelve enseguida.
  */
-export function refreshReplica(): void {
-  refreshFn?.()
+export function refreshReplicaAsync(timeoutMs = 30_000): Promise<void> {
+  if (!refreshAsyncFn) return Promise.resolve()
+  const run = refreshAsyncFn()
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, timeoutMs)
+    void run.then(() => { clearTimeout(timer); resolve() })
+  })
 }
 
 /**
@@ -147,7 +160,7 @@ function openLibsql(resolvedPath: string): Database.Database {
   const ensureFresh = (kind: 'write' | 'sync') => {
     if (!syncUrl || conn.inTransaction) return
     const idle = Date.now() - lastUse.write
-    if (forceReconnect) reconnect('el equipo volvió de una suspensión')
+    if (forceReconnect) reconnect(forceReconnectReason || 'el equipo volvió de una suspensión')
     else if (kind === 'write' && idle > IDLE_RECONNECT_MS) reconnect(`${Math.round(idle / 60000)} min sin grabar`)
     // Se marca antes de la operación: la sincronización que sigue a una
     // escritura no debe volver a renovar.
@@ -183,14 +196,12 @@ function openLibsql(resolvedPath: string): Database.Database {
    * duplicada (#365). Se renueva la conexión, se reintenta una vez y, si
    * igual falla, solo queda en el registro.
    */
-  const syncAfterWrite = (refresh = false) => {
+  const syncAfterWrite = () => {
     if (!syncUrl) return
     try {
       db.sync()
     } catch (err) {
-      console.error(refresh
-        ? '[turso] Falló el refresco periódico de la réplica:'
-        : '[turso] Falló la sincronización después de grabar (lo grabado ya está en Turso):', err)
+      console.error('[turso] Falló la sincronización después de grabar (lo grabado ya está en Turso):', err)
       try {
         reconnect(`error al sincronizar: ${err instanceof Error ? err.message : String(err)}`)
         db.sync()
@@ -201,10 +212,52 @@ function openLibsql(resolvedPath: string): Database.Database {
     }
   }
   if (syncUrl) {
-    refreshFn = () => {
+    // Sincronización en segundo plano (la variante asíncrona de libsql, la de
+    // libsql/promise, sobre el mismo manejador). Una por vez: si ya hay una en
+    // curso se espera esa. Si no termina en BACKGROUND_STUCK_MS se la da por
+    // trabada (conexión muerta): se abandona y la próxima renueva la conexión.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // Un error inmediato de libsql (no solo el de la promesa) también se vuelve
+    // un rechazo: nunca debe escapar.
+    const syncAsync = (handle: unknown): Promise<unknown> =>
+      new Promise(resolve => resolve(require('libsql/promise').prototype.sync.call({ db: handle })))
+    let inFlight: { promise: Promise<void>; startedAt: number } | null = null
+    refreshAsyncFn = () => {
+      if (inFlight) {
+        if (Date.now() - inFlight.startedAt < BACKGROUND_STUCK_MS) return inFlight.promise
+        console.warn(`[turso] La sincronización en segundo plano sigue sin respuesta tras ${Math.round((Date.now() - inFlight.startedAt) / 1000)} s: se renueva la conexión`)
+        markTursoStale('sincronización en segundo plano trabada')
+        inFlight = null
+      }
       // Con una transacción abierta no se toca la conexión.
-      if (conn.inTransaction) return
-      syncAfterWrite(true)
+      if (conn.inTransaction) return Promise.resolve()
+      try {
+        // Tras una suspensión o una sincronización trabada, conexión nueva
+        // antes (esto sí espera a Turso, vigilado como siempre).
+        ensureFresh('sync')
+      } catch (err) {
+        console.error('[turso] No se pudo renovar la conexión antes de sincronizar:', err)
+        return Promise.resolve()
+      }
+      const startedAt = Date.now()
+      const entry: { promise: Promise<void>; startedAt: number } = {
+        startedAt,
+        promise: syncAsync(db.db).then(
+          () => {
+            const ms = Date.now() - startedAt
+            if (ms >= 3000) console.warn(`[turso] sincronizar réplica (en segundo plano) tardó ${(ms / 1000).toFixed(1)} s — la ventana siguió respondiendo`)
+          },
+          (err: unknown) => {
+            // Se renueva la conexión en la próxima (refresco o escritura).
+            markTursoStale('falló la sincronización en segundo plano')
+            console.error('[turso] Falló la sincronización en segundo plano (se renueva la conexión en la próxima):', err)
+          },
+        ).finally(() => {
+          if (inFlight === entry) inFlight = null
+        }),
+      }
+      inFlight = entry
+      return entry.promise
     }
   }
 
@@ -416,7 +469,7 @@ function namedToNumbered(sql: string): { sql: string; names: string[] } {
 /** Closes the database connection (call on app quit). */
 export function closeDb(): void {
   if (_db) {
-    refreshFn = null
+    refreshAsyncFn = null
     _db.close()
     _db = null
   }

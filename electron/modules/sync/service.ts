@@ -13,6 +13,7 @@ const httpsAgent = new https.Agent({ rejectUnauthorized: false })
 const UPLOADED_IMAGES_FILENAME = 'web-images-uploaded.json'
 import type { Database } from 'better-sqlite3'
 import { app } from 'electron'
+import { refreshReplicaAsync } from '../../../database/db'
 import { localToday, sqlLocalNow, utcToLocalDate } from '../../lib/date'
 import type {
   SyncConfig, SyncPayload, SyncResult, SyncStockItem, SyncVentasHoy, SyncSaleHistory, SyncCaja,
@@ -210,7 +211,7 @@ export class SyncService {
       // Antes de armar la foto de la base, traer lo último de Turso (la réplica
       // se actualiza sola cada pocos segundos; así sale también lo recién
       // grabado en otra PC).
-      this.refreshReplica()
+      await refreshReplicaAsync()
       const payload = this.buildPayload()
       await this.postPayload(config, payload)
       // Subir imágenes después del sync principal (en segundo plano, no bloquea el resultado)
@@ -252,16 +253,6 @@ export class SyncService {
       webBanners: this.buildWebBanners(),
       webParams: { costoEnvioWeb, recargoTarjetaCreditoWeb },
       finance: this.buildFinance(today),
-    }
-  }
-
-  private refreshReplica(): void {
-    const replica = this.db as unknown as { sync?: () => unknown }
-    if (typeof replica.sync !== 'function') return
-    try {
-      replica.sync()
-    } catch (err) {
-      console.warn('[sync] No se pudo actualizar la réplica antes de subir:', err)
     }
   }
 
