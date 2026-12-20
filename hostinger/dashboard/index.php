@@ -722,13 +722,20 @@ $rotation = $payload['rotation'] ?? null;
 $rotNum  = fn($n, int $d = 1) => $n === null ? '—' : number_format((float)$n, $d, ',', '.');
 $rotDays = fn($n) => $n === null ? '—' : number_format((float)$n, 0, ',', '.');
 $rotMoney = fn($n) => '$&nbsp;' . number_format((float)$n, 0, ',', '.');
+// Días del período (para llevar las unidades realmente vendidas a 30 días)
+$rotPeriodDays = 0;
+if (is_array($rotation) && !empty($rotation['dateFrom']) && !empty($rotation['dateTo'])) {
+    $rotPeriodDays = (int)round((strtotime($rotation['dateTo']) - strtotime($rotation['dateFrom'])) / 86400) + 1;
+}
+$rotRealPerMonth = fn($unitsSold) => $rotPeriodDays > 0 ? (float)$unitsSold / $rotPeriodDays * 30 : 0;
 ?>
 <?php if (is_array($rotation) && !empty($rotation['overall'])): ?>
 <?php $ro = $rotation['overall']; ?>
 <section class="section">
   <h2 class="section-title">🔄 Rotación</h2>
   <p class="muted" style="font-size:.75rem;margin-bottom:.5rem">
-    Del <?= fmtDate($rotation['dateFrom'] ?? '') ?> al <?= fmtDate($rotation['dateTo'] ?? '') ?> · promedios ponderados por valor a costo
+    Del <?= fmtDate($rotation['dateFrom'] ?? '') ?> al <?= fmtDate($rotation['dateTo'] ?? '') ?> · promedios ponderados por valor a costo ·
+    "sin falt." = lo que se vendería por mes si nunca faltara stock; "Ritmo/mes" = velocidad de venta en los días con stock
   </p>
 
   <div class="kpi-grid">
@@ -758,14 +765,17 @@ $rotMoney = fn($n) => '$&nbsp;' . number_format((float)$n, 0, ',', '.');
   <details class="collapsible">
     <summary><?= $title ?> (<?= count($groups) ?>)</summary>
     <table class="mini-table">
-      <thead><tr><th><?= $key === 'bySupplier' ? 'Proveedor' : 'Categoría' ?></th><th>Rota</th><th>Días stock</th><th>Unid./mes</th><th>Clavos</th></tr></thead>
+      <thead><tr><th><?= $key === 'bySupplier' ? 'Proveedor' : 'Categoría' ?></th><th>Rota</th><th>Días stock</th><th>Vend./mes</th><th>Clavos</th></tr></thead>
       <tbody>
         <?php foreach ($groups as $g): ?>
         <tr>
           <td><?= htmlspecialchars($g['name'] ?? '') ?> <span class="muted">(<?= (int)($g['productCount'] ?? 0) ?>)</span></td>
           <td class="text-right"><?= $rotNum($g['turns'] ?? null, 2) ?></td>
           <td class="text-right"><?= $rotDays($g['daysOfStock'] ?? null) ?></td>
-          <td class="text-right"><?= $rotNum($g['unitsPerMonth'] ?? 0) ?></td>
+          <td class="text-right">
+            <?= $rotNum($rotRealPerMonth($g['unitsSold'] ?? 0)) ?>
+            <br><span class="muted" style="font-size:.7rem">sin falt. <?= $rotNum($g['unitsPerMonth'] ?? 0) ?></span>
+          </td>
           <td class="text-right"><?= ($g['clavoCount'] ?? 0) > 0 ? (int)$g['clavoCount'] . ' · ' . $rotMoney($g['clavoValue'] ?? 0) : '' ?></td>
         </tr>
         <?php endforeach; ?>
@@ -780,7 +790,7 @@ $rotMoney = fn($n) => '$&nbsp;' . number_format((float)$n, 0, ',', '.');
   <details class="collapsible">
     <summary>🟢 Reponer (<?= count($reponer) ?>)</summary>
     <table class="mini-table">
-      <thead><tr><th>Producto</th><th>Stock</th><th>Unid./mes</th><th>Días stock</th></tr></thead>
+      <thead><tr><th>Producto</th><th>Stock</th><th>Ritmo/mes</th><th>Días stock</th></tr></thead>
       <tbody>
         <?php foreach ($reponer as $i): ?>
         <tr>
