@@ -133,6 +133,8 @@ const electronAPI = {
     rankingPorCantidad: (filters: unknown) => invoke('reporting:rankingPorCantidad', filters),
     rankingPorGanancia: (filters: unknown) => invoke('reporting:rankingPorGanancia', filters),
     exportProductsReport: (filters: unknown) => invoke('reporting:exportProductsReport', filters),
+    rotation: (filters: unknown) => invoke('reporting:rotation', filters),
+    exportRotation: (filters: unknown) => invoke('reporting:exportRotation', filters),
     purchasesBySupplier: (filters: unknown) => invoke('reporting:purchasesBySupplier', filters),
     incompleteEntries: (filters: unknown) => invoke('reporting:incompleteEntries', filters),
   },

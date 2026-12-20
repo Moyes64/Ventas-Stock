@@ -34,6 +34,7 @@ import type {
   RankingItem,
   PurchasesReport,
   IncompleteEntry,
+  RotationReport,
   Parameter,
   CashSession,
   CierreSummary,
@@ -288,6 +289,10 @@ export const reporting = {
     electron.reporting.rankingPorGanancia(filters) as Promise<RankingItem[]>,
   exportProductsReport: (filters: { dateFrom: string; dateTo: string }) =>
     electron.reporting.exportProductsReport(filters) as Promise<{ success: boolean; canceled?: boolean; error?: string; count?: number; filePath?: string }>,
+  rotation: (filters: { dateFrom?: string; dateTo?: string }) =>
+    electron.reporting.rotation(filters) as Promise<RotationReport>,
+  exportRotation: (filters: { dateFrom?: string; dateTo?: string }) =>
+    electron.reporting.exportRotation(filters) as Promise<{ success: boolean; canceled?: boolean; error?: string; count?: number; filePath?: string }>,
   purchasesBySupplier: (filters: { dateFrom?: string; dateTo?: string; supplierId?: number }) =>
     electron.reporting.purchasesBySupplier(filters) as Promise<PurchasesReport>,
   incompleteEntries: (filters: { dateFrom?: string; dateTo?: string }) =>

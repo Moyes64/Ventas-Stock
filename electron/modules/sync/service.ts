@@ -18,7 +18,7 @@ import { localToday, sqlLocalNow, utcToLocalDate } from '../../lib/date'
 import type {
   SyncConfig, SyncPayload, SyncResult, SyncStockItem, SyncVentasHoy, SyncSaleHistory, SyncCaja,
   SyncWebCategory, SyncWebProduct, SyncWebImage, SyncWebBanner, WebOrder, PullResult, SyncFinance,
-  SyncFinanceAccountStatement, SyncFinanceAccountMovement,
+  SyncFinanceAccountStatement, SyncFinanceAccountMovement, SyncRotation,
 } from './types'
 import type { FinanceAccount } from '../finance/types'
 import { SystemParamsService } from '../system-params/service'
@@ -27,6 +27,14 @@ import { WebBannersService } from '../web-catalog/banners'
 import { runAsSystem } from '../auth/actor'
 import { isPrincipalPc, principalName, usesSharedDb } from '../principal/service'
 import { imagePath } from '../web-catalog/image-store'
+import { computeRotation } from '../reporting/rotation'
+import type { RotationItem } from '../reporting/types'
+
+function addDaysToToday(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 const CONFIG_FILENAME = 'sync-config.json'
 
@@ -253,6 +261,7 @@ export class SyncService {
       webBanners: this.buildWebBanners(),
       webParams: { costoEnvioWeb, recargoTarjetaCreditoWeb },
       finance: this.buildFinance(today),
+      rotation: this.buildRotation(),
     }
   }
 
@@ -799,6 +808,41 @@ export class SyncService {
       req.write(body)
       req.end()
     })
+  }
+
+  /**
+   * Rotación de los últimos 90 días para el dashboard del celular: promedios y
+   * las listas de REPONER y CLAVOS. Si falla, el resto del sync sigue igual.
+   */
+  private buildRotation(): SyncRotation | null {
+    try {
+      const r = computeRotation(this.db, addDaysToToday(-89), localToday())
+      const item = (i: RotationItem) => ({
+        name: i.productName,
+        supplier: i.supplierName,
+        stock: i.currentStock,
+        unitsPerMonth: Math.round(i.unitsPerMonth * 10) / 10,
+        daysOfStock: i.daysOfStock === null ? null : Math.round(i.daysOfStock),
+        daysWithoutSales: i.daysWithoutSales,
+        stockValue: Math.round(i.stockValue),
+      })
+      return {
+        dateFrom: r.dateFrom,
+        dateTo: r.dateTo,
+        overall: r.overall,
+        bySupplier: r.bySupplier,
+        byCategory: r.byCategory,
+        reponer: r.items.filter(i => i.status === 'reponer')
+          .sort((a, b) => (a.daysOfStock ?? 0) - (b.daysOfStock ?? 0) || b.unitsPerMonth - a.unitsPerMonth)
+          .map(item),
+        clavos: r.items.filter(i => i.status === 'clavo')
+          .sort((a, b) => b.stockValue - a.stockValue)
+          .map(item),
+      }
+    } catch (err) {
+      console.error('[sync] rotación:', err)
+      return null
+    }
   }
 
   private buildStock(): SyncStockItem[] {

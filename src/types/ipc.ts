@@ -1282,3 +1282,75 @@ export interface PricingSimulationResult {
   deadStock: DeadStockRow[]
   overheadMovements: OverheadMovementRow[]
 }
+
+// ── Rotación de artículos ─────────────────────────────────────────────────────
+
+/** reponer: se agota en pocos días · clavo: parado · nuevo: recién ingresado (fuera de promedios) */
+export type RotationStatus = 'ok' | 'reponer' | 'clavo' | 'nuevo'
+
+export interface RotationItem {
+  productId: number
+  sku: string
+  productName: string
+  supplierId: number | null
+  supplierName: string
+  categoryId: number | null
+  categoryName: string
+  unitCost: number
+  currentStock: number
+  /** Stock actual × costo */
+  stockValue: number
+  /** Unidades vendidas en el período, netas de devoluciones/cambios/anulaciones */
+  sold: number
+  /** Días del período con stock (o con alguna venta) */
+  daysAvailable: number
+  /** Stock promedio en los días con stock */
+  avgStock: number
+  /** Veces que rota en el período (vendido ÷ stock promedio); null sin stock promedio */
+  turns: number | null
+  unitsPerMonth: number
+  /** Días que tarda en venderse el stock promedio; null si no se vendió */
+  daysToSell: number | null
+  /** Días que dura el stock actual; null si hay stock pero no se vende (infinito) */
+  daysOfStock: number | null
+  lastSaleDate: string | null
+  /** Días desde la última venta (o desde el primer ingreso si nunca se vendió) */
+  daysWithoutSales: number | null
+  isNew: boolean
+  status: RotationStatus
+}
+
+export interface RotationGroup {
+  key: string
+  name: string
+  productCount: number
+  /** Ponderado por valor a costo */
+  turns: number | null
+  daysToSell: number | null
+  daysOfStock: number | null
+  unitsPerMonth: number
+  unitsSold: number
+  stockValue: number
+  reponerCount: number
+  clavoCount: number
+  /** Valor a costo inmovilizado en clavos */
+  clavoValue: number
+  /** Artículos sin costo cargado (no pesan en los promedios) */
+  withoutCostCount: number
+}
+
+export interface RotationReport {
+  dateFrom: string
+  dateTo: string
+  periodDays: number
+  thresholds: {
+    reponerMaxDays: number
+    clavoDaysWithoutSales: number
+    clavoMaxDaysOfStock: number
+    newProductDays: number
+  }
+  overall: RotationGroup
+  bySupplier: RotationGroup[]
+  byCategory: RotationGroup[]
+  items: RotationItem[]
+}

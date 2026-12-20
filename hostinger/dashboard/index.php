@@ -716,6 +716,107 @@ foreach ($mpMovements as $m) {
   </details>
 </section>
 
+<?php
+// ── Rotación (últimos 90 días, calculada en la app al subir) ──────────────
+$rotation = $payload['rotation'] ?? null;
+$rotNum  = fn($n, int $d = 1) => $n === null ? '—' : number_format((float)$n, $d, ',', '.');
+$rotDays = fn($n) => $n === null ? '—' : number_format((float)$n, 0, ',', '.');
+$rotMoney = fn($n) => '$&nbsp;' . number_format((float)$n, 0, ',', '.');
+?>
+<?php if (is_array($rotation) && !empty($rotation['overall'])): ?>
+<?php $ro = $rotation['overall']; ?>
+<section class="section">
+  <h2 class="section-title">🔄 Rotación</h2>
+  <p class="muted" style="font-size:.75rem;margin-bottom:.5rem">
+    Del <?= fmtDate($rotation['dateFrom'] ?? '') ?> al <?= fmtDate($rotation['dateTo'] ?? '') ?> · promedios ponderados por valor a costo
+  </p>
+
+  <div class="kpi-grid">
+    <div class="kpi-card kpi-card--accent">
+      <div class="kpi-value"><?= $rotNum($ro['turns'] ?? null, 2) ?></div>
+      <div class="kpi-label">Veces que rota (90 días)</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value"><?= $rotDays($ro['daysOfStock'] ?? null) ?></div>
+      <div class="kpi-label">Días de stock</div>
+      <div class="kpi-sub"><?= $rotDays($ro['daysToSell'] ?? null) ?> días promedio para venderse</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value" style="color:var(--success)"><?= (int)($ro['reponerCount'] ?? 0) ?></div>
+      <div class="kpi-label">A reponer</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-value text-danger"><?= (int)($ro['clavoCount'] ?? 0) ?></div>
+      <div class="kpi-label">Clavos</div>
+      <div class="kpi-sub"><?= $rotMoney($ro['clavoValue'] ?? 0) ?> parados</div>
+    </div>
+  </div>
+
+  <?php foreach ([['bySupplier', 'Por proveedor'], ['byCategory', 'Por categoría']] as [$key, $title]): ?>
+  <?php $groups = $rotation[$key] ?? []; ?>
+  <?php if (!empty($groups)): ?>
+  <details class="collapsible">
+    <summary><?= $title ?> (<?= count($groups) ?>)</summary>
+    <table class="mini-table">
+      <thead><tr><th><?= $key === 'bySupplier' ? 'Proveedor' : 'Categoría' ?></th><th>Rota</th><th>Días stock</th><th>Unid./mes</th><th>Clavos</th></tr></thead>
+      <tbody>
+        <?php foreach ($groups as $g): ?>
+        <tr>
+          <td><?= htmlspecialchars($g['name'] ?? '') ?> <span class="muted">(<?= (int)($g['productCount'] ?? 0) ?>)</span></td>
+          <td class="text-right"><?= $rotNum($g['turns'] ?? null, 2) ?></td>
+          <td class="text-right"><?= $rotDays($g['daysOfStock'] ?? null) ?></td>
+          <td class="text-right"><?= $rotNum($g['unitsPerMonth'] ?? 0) ?></td>
+          <td class="text-right"><?= ($g['clavoCount'] ?? 0) > 0 ? (int)$g['clavoCount'] . ' · ' . $rotMoney($g['clavoValue'] ?? 0) : '' ?></td>
+        </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </details>
+  <?php endif; ?>
+  <?php endforeach; ?>
+
+  <?php $reponer = $rotation['reponer'] ?? []; ?>
+  <?php if (!empty($reponer)): ?>
+  <details class="collapsible">
+    <summary>🟢 Reponer (<?= count($reponer) ?>)</summary>
+    <table class="mini-table">
+      <thead><tr><th>Producto</th><th>Stock</th><th>Unid./mes</th><th>Días stock</th></tr></thead>
+      <tbody>
+        <?php foreach ($reponer as $i): ?>
+        <tr>
+          <td><?= htmlspecialchars($i['name'] ?? '') ?><br><span class="muted"><?= htmlspecialchars($i['supplier'] ?? '') ?></span></td>
+          <td class="text-right <?= ($i['stock'] ?? 0) <= 0 ? 'text-danger' : '' ?>"><?= (int)($i['stock'] ?? 0) ?></td>
+          <td class="text-right"><?= $rotNum($i['unitsPerMonth'] ?? 0) ?></td>
+          <td class="text-right"><?= $rotDays($i['daysOfStock'] ?? null) ?></td>
+        </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </details>
+  <?php endif; ?>
+
+  <?php $clavos = $rotation['clavos'] ?? []; ?>
+  <?php if (!empty($clavos)): ?>
+  <details class="collapsible">
+    <summary>🔴 Clavos (<?= count($clavos) ?>) · <?= $rotMoney($ro['clavoValue'] ?? 0) ?></summary>
+    <table class="mini-table">
+      <thead><tr><th>Producto</th><th>Stock</th><th>Sin vender</th><th>A costo</th></tr></thead>
+      <tbody>
+        <?php foreach ($clavos as $i): ?>
+        <tr>
+          <td><?= htmlspecialchars($i['name'] ?? '') ?><br><span class="muted"><?= htmlspecialchars($i['supplier'] ?? '') ?></span></td>
+          <td class="text-right"><?= (int)($i['stock'] ?? 0) ?></td>
+          <td class="text-right"><?= isset($i['daysWithoutSales']) ? (int)$i['daysWithoutSales'] . ' d' : '—' ?></td>
+          <td class="text-right"><?= $rotMoney($i['stockValue'] ?? 0) ?></td>
+        </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </details>
+  <?php endif; ?>
+</section>
+<?php endif; ?>
+
 <?php endif; // end $payload check ?>
 
 <footer class="footer">

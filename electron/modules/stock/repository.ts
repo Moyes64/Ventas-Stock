@@ -199,9 +199,9 @@ export class StockRepository {
    * - ENTRY / PURCHASE_RETURN (and any future positive types): stock was increased → delta = +abs(quantity)
    */
   private movementEffectiveDelta(type: string, quantity: number): number {
-    if (type === 'EXIT' || type === 'SALE') return -Math.abs(quantity)
+    if (type === 'EXIT' || type === 'SALE' || type === 'OUT') return -Math.abs(quantity)
     if (type === 'ADJUSTMENT') return quantity
-    // ENTRY, PURCHASE_RETURN — positive stock effect
+    // ENTRY, IN (cambios), PURCHASE_RETURN — positive stock effect; OUT = pedido web
     return Math.abs(quantity)
   }
 

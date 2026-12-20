@@ -1,3 +1,4 @@
+import type { RotationGroup } from '../reporting/types'
 export interface SyncConfig {
   enabled: boolean
   apiUrl: string
@@ -233,6 +234,29 @@ export interface SyncPayload {
   webBanners: SyncWebBanner[]
   webParams?: { costoEnvioWeb: number; recargoTarjetaCreditoWeb: number }
   finance: SyncFinance
+  /** Rotación de los últimos 90 días (null si no se pudo calcular) */
+  rotation?: SyncRotation | null
+}
+
+export interface SyncRotationItem {
+  name: string
+  supplier: string
+  stock: number
+  unitsPerMonth: number
+  /** null = hay stock pero no se vende */
+  daysOfStock: number | null
+  daysWithoutSales: number | null
+  stockValue: number
+}
+
+export interface SyncRotation {
+  dateFrom: string
+  dateTo: string
+  overall: RotationGroup
+  bySupplier: RotationGroup[]
+  byCategory: RotationGroup[]
+  reponer: SyncRotationItem[]
+  clavos: SyncRotationItem[]
 }
 
 export interface PullResult {

@@ -6,6 +6,7 @@ import { useHiddenOptions } from '../../context/HiddenOptionsContext'
 import { PieChart, PIE_COLORS as COLORS } from '../../components/charts/PieChart'
 import { LineChart, type LineChartSeries } from '../../components/charts/LineChart'
 import { BarList } from '../../components/charts/BarList'
+import RotationReportTab from './RotationReportTab'
 
 /**
  * Piso del reporte "Ventas por día": antes de esta fecha hay un agujero real
@@ -194,7 +195,7 @@ export default function ReportingPage() {
   const { isHiddenOptionsVisible } = useHiddenOptions()
   const [dateFrom, setDateFrom] = useState(localFirstOfMonth)
   const [dateTo, setDateTo] = useState(localToday)
-  const [activeReport, setActiveReport] = useState<'daily' | 'evolution' | 'products' | 'purchases' | 'lowstock' | 'searches'>('daily')
+  const [activeReport, setActiveReport] = useState<'daily' | 'evolution' | 'products' | 'rotation' | 'purchases' | 'lowstock' | 'searches'>('daily')
 
   // Ventas por día (evolución mes a mes) state
   const [evolutionData, setEvolutionData] = useState<SalesSummary[]>([])
@@ -435,7 +436,7 @@ export default function ReportingPage() {
       </div>
 
       <div className="tab-bar">
-        {(['daily', 'evolution', 'products', 'purchases', 'lowstock', 'searches'] as const).map(t => (
+        {(['daily', 'evolution', 'products', 'rotation', 'purchases', 'lowstock', 'searches'] as const).map(t => (
           <button
             key={t}
             className={`tab ${activeReport === t ? 'tab--active' : ''}`}
@@ -444,12 +445,15 @@ export default function ReportingPage() {
             {t === 'daily' ? 'Resumen Diario'
               : t === 'evolution' ? '📈 Ventas por día'
               : t === 'products' ? 'Productos'
+              : t === 'rotation' ? '🔄 Rotación'
               : t === 'purchases' ? '🛒 Compras'
               : t === 'searches' ? '🔎 Búsquedas web'
               : 'Stock Bajo'}
           </button>
         ))}
       </div>
+
+      {activeReport === 'rotation' && <RotationReportTab />}
 
       {activeReport === 'daily' && (
         <>

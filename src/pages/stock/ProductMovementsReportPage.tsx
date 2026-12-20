@@ -13,7 +13,7 @@ const MOVEMENT_TYPE_LABELS: Record<string, string> = {
 
 /** Mismo criterio que StockRepository.movementEffectiveDelta: efecto real sobre el stock */
 function effectiveDelta(type: string, quantity: number): number {
-  if (type === 'EXIT' || type === 'SALE') return -Math.abs(quantity)
+  if (type === 'EXIT' || type === 'SALE' || type === 'OUT') return -Math.abs(quantity)
   if (type === 'ADJUSTMENT') return quantity
   return Math.abs(quantity)
 }
