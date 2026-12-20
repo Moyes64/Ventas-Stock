@@ -139,6 +139,8 @@ export default function RotationReportTab() {
   const overall = report?.overall
   const groups = report ? (view === 'supplier' ? report.bySupplier : report.byCategory) : []
   const t = report?.thresholds
+  /** Unidades realmente vendidas en el período, llevadas a 30 días */
+  const realPerMonth = (unitsSold: number) => (report && report.periodDays > 0 ? (unitsSold / report.periodDays) * 30 : 0)
 
   return (
     <>
@@ -190,12 +192,15 @@ export default function RotationReportTab() {
               <div className="stat-value">{days(overall.daysOfStock)}</div>
               <div className="stat-label">Días de stock</div>
             </div>
-            <div className="stat-card">
-              <div className="stat-value">{num(overall.unitsPerMonth, 0)}</div>
-              <div className="stat-label">Unidades por mes</div>
+            <div className="stat-card" title="Unidades realmente vendidas en el período, llevadas a 30 días">
+              <div className="stat-value">{num(realPerMonth(overall.unitsSold), 0)}</div>
+              <div className="stat-label">Vendidas por mes</div>
+              <div className="stat-label" title="Suma de la velocidad de venta de cada artículo, medida solo en los días que tuvo stock: lo que se vendería si nunca faltara nada">
+                Sin faltantes serían {num(overall.unitsPerMonth, 0)}
+              </div>
             </div>
             <div className="stat-card">
-              <div className="stat-value">{money(overall.stockValue)}</div>
+              <div className="stat-value" style={{ fontSize: 20, lineHeight: '34px', whiteSpace: 'nowrap' }}>{money(overall.stockValue)}</div>
               <div className="stat-label">Stock a costo</div>
             </div>
             <div className="stat-card" style={{ cursor: 'pointer' }} onClick={() => { setView('items'); setStatusFilter('reponer'); setSupplierFilter(''); setCategoryFilter('') }}>
@@ -224,7 +229,8 @@ export default function RotationReportTab() {
                     <th>Veces que rota</th>
                     <th>Días para venderse</th>
                     <th>Días de stock</th>
-                    <th>Unid./mes</th>
+                    <th title="Unidades vendidas en el período, llevadas a 30 días">Vendidas/mes</th>
+                    <th title="Velocidad de venta medida solo en los días con stock: lo que se vendería si nunca faltara nada">Sin faltantes/mes</th>
                     <th>Vendidas</th>
                     <th>Stock a costo</th>
                     <th>Reponer</th>
@@ -240,6 +246,7 @@ export default function RotationReportTab() {
                       <td>{num(g.turns, 2)}</td>
                       <td>{days(g.daysToSell)}</td>
                       <td>{days(g.daysOfStock)}</td>
+                      <td>{num(realPerMonth(g.unitsSold))}</td>
                       <td>{num(g.unitsPerMonth)}</td>
                       <td>{g.unitsSold}</td>
                       <td>{money(g.stockValue)}</td>
@@ -254,6 +261,7 @@ export default function RotationReportTab() {
                     <td>{num(overall.turns, 2)}</td>
                     <td>{days(overall.daysToSell)}</td>
                     <td>{days(overall.daysOfStock)}</td>
+                    <td>{num(realPerMonth(overall.unitsSold))}</td>
                     <td>{num(overall.unitsPerMonth)}</td>
                     <td>{overall.unitsSold}</td>
                     <td>{money(overall.stockValue)}</td>
@@ -311,7 +319,7 @@ export default function RotationReportTab() {
                       <Th k="currentStock">Stock</Th>
                       <Th k="sold" title="Vendidas en el período, netas de cambios y devoluciones">Vendidas</Th>
                       <Th k="turns" title="Vendidas ÷ stock promedio">Rota</Th>
-                      <Th k="unitsPerMonth">Unid./mes</Th>
+                      <Th k="unitsPerMonth" title="Velocidad de venta medida solo en los días con stock">Ritmo/mes con stock</Th>
                       <Th k="daysToSell" title="Cuánto tarda en venderse el stock promedio">Días p/ vender</Th>
                       <Th k="daysOfStock" title="Cuánto dura el stock actual al ritmo de venta del período">Días de stock</Th>
                       <Th k="daysWithoutSales" title="Días desde la última venta (o desde el primer ingreso si nunca se vendió)">Sin vender</Th>

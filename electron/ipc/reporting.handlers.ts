@@ -134,7 +134,7 @@ export function registerReportingHandlers(db: Database): void {
 
       const itemHeaders = ['Estado', 'SKU', 'Producto', 'Proveedor', 'Categoría', 'Stock actual', 'Costo unit.',
         'Valor stock a costo', 'Vendidas en el período', 'Días con stock', 'Stock promedio', 'Veces que rota',
-        'Unidades por mes', 'Días para venderse', 'Días de stock', 'Última venta', 'Días sin ventas']
+        'Ritmo/mes con stock', 'Días para venderse', 'Días de stock', 'Última venta', 'Días sin ventas']
       const itemRows = report.items.map(i => [
         STATUS[i.status], i.sku, i.productName, i.supplierName, i.categoryName, i.currentStock, i.unitCost,
         Math.round(i.stockValue * 100) / 100, i.sold, i.daysAvailable, round(i.avgStock), round(i.turns, 2),
@@ -153,15 +153,15 @@ export function registerReportingHandlers(db: Database): void {
 
       const groupSheet = (groups: RotationGroup[], label: string) => {
         const headers = [label, 'Artículos', 'Veces que rota', 'Días para venderse', 'Días de stock',
-          'Unidades por mes', 'Vendidas', 'Valor stock a costo', 'A reponer', 'Clavos', 'Valor en clavos']
+          'Vendidas por mes', 'Sin faltantes por mes', 'Vendidas', 'Valor stock a costo', 'A reponer', 'Clavos', 'Valor en clavos']
         const rows = [...groups, report.overall].map(g => [
           g.name, g.productCount, round(g.turns, 2), round(g.daysToSell, 0), round(g.daysOfStock, 0),
-          round(g.unitsPerMonth), g.unitsSold, Math.round(g.stockValue), g.reponerCount, g.clavoCount, Math.round(g.clavoValue),
+          round((g.unitsSold / report.periodDays) * 30), round(g.unitsPerMonth), g.unitsSold, Math.round(g.stockValue), g.reponerCount, g.clavoCount, Math.round(g.clavoValue),
         ])
         const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows])
-        sheet['!cols'] = [32, 9, 10, 10, 10, 10, 9, 16, 9, 8, 16].map(wch => ({ wch }))
+        sheet['!cols'] = [32, 9, 10, 10, 10, 10, 10, 9, 16, 9, 8, 16].map(wch => ({ wch }))
         for (let r = 1; r <= rows.length; r++) {
-          for (const c of [7, 10]) {
+          for (const c of [8, 11]) {
             const ref = XLSX.utils.encode_cell({ r, c })
             if (sheet[ref]) sheet[ref].z = '#,##0'
           }
