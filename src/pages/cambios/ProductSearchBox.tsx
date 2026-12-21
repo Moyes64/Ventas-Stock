@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { catalog } from '../../lib/ipc'
+import { salePrice } from '../../lib/price'
 import type { Product } from '../../types/ipc'
 
 function fmt(n: number) {
@@ -100,7 +101,7 @@ export default function ProductSearchBox({
                 }}
               >
                 <span style={{ fontWeight: 600 }}>{p.name}</span>
-                <span style={{ color: '#6b7280', whiteSpace: 'nowrap' }}>{p.sku} · {fmt(p.price)}</span>
+                <span style={{ color: '#6b7280', whiteSpace: 'nowrap' }}>{p.sku} · {p.offerPrice !== null && <><s>{fmt(p.price)}</s> </>}{fmt(salePrice(p))}</span>
               </button>
             </li>
           ))}

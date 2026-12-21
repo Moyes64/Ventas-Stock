@@ -23,6 +23,8 @@ export interface Product {
   supplierId: number | null
   supplierCode: string
   price: number        // Precio de venta con IVA
+  /** Precio de oferta vigente hoy en el mostrador (banners con "Vale también en el mostrador"); null = sin oferta. `price` es siempre el de lista. */
+  offerPrice: number | null
   cost: number         // Costo sin IVA
   taxRateId: number
   taxRate?: TaxRate

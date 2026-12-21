@@ -23,7 +23,7 @@ import type {
 import type { FinanceAccount } from '../finance/types'
 import { SystemParamsService } from '../system-params/service'
 import { FinanceService } from '../finance/service'
-import { WebBannersService } from '../web-catalog/banners'
+import { WebBannersService, campaignUrl } from '../web-catalog/banners'
 import { runAsSystem } from '../auth/actor'
 import { isPrincipalPc, principalName, usesSharedDb } from '../principal/service'
 import { imagePath } from '../web-catalog/image-store'
@@ -496,6 +496,9 @@ export class SyncService {
         linkHref = `/catalogo?categoria=${encodeURIComponent(slug)}`
       } else if (b.linkType === 'url') {
         linkHref = b.linkUrl
+      } else if (b.linkType === 'products') {
+        if (b.productOffers.length === 0) continue
+        linkHref = campaignUrl(b.id)
       }
       result.push({
         id: b.id,
@@ -511,6 +514,8 @@ export class SyncService {
         dateFrom: b.dateFrom,
         dateTo: b.dateTo,
         sortOrder: b.sortOrder,
+        occasion: b.occasion,
+        productIds: b.linkType === 'products' ? b.productOffers.map(o => o.productId) : null,
       })
     }
     return result

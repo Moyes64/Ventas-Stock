@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { catalog, customers, sales, printing, parameters as parametersApi, caja as cajaApi, mail, credits } from '../../lib/ipc'
+import { salePrice } from '../../lib/price'
 import type { Product, Customer, Sale, Parameter, PaymentMethod } from '../../types/ipc'
 import { useHiddenOptions } from '../../context/HiddenOptionsContext'
 import { FISERV_OPTIONS } from '../../lib/fiserv'
@@ -100,13 +101,13 @@ export default function NewSalePage() {
   }, [soloVentaN])
 
   // El precio editable es solo para remitos: al volver a factura, todo el
-  // carrito vuelve al precio de catálogo.
+  // carrito vuelve al precio de catálogo (o al de oferta, si hay una vigente).
   useEffect(() => {
     if (isBlackSale) return
     setPriceDrafts({})
     setCart(prev =>
-      prev.some(item => item.unitPrice !== item.product.price)
-        ? prev.map(item => ({ ...item, unitPrice: item.product.price, subtotal: item.quantity * item.product.price }))
+      prev.some(item => item.unitPrice !== salePrice(item.product))
+        ? prev.map(item => ({ ...item, unitPrice: salePrice(item.product), subtotal: item.quantity * salePrice(item.product) }))
         : prev
     )
   }, [isBlackSale])
@@ -195,9 +196,9 @@ export default function NewSalePage() {
         {
           product,
           quantity: 1,
-          unitPrice: product.price,
+          unitPrice: salePrice(product),
           taxRate: 21,
-          subtotal: product.price,
+          subtotal: salePrice(product),
         },
       ]
     })
@@ -657,7 +658,10 @@ export default function NewSalePage() {
                   <button className="product-result-item" onClick={() => addToCart(p)}>
                     <span className="product-result-name">{p.name}</span>
                     <span className="product-result-sku">{p.sku}</span>
-                    <span className="product-result-price">{currency(p.price)}</span>
+                    <span className="product-result-price">
+                      {p.offerPrice !== null && <><s style={{ opacity: 0.55, fontWeight: 400 }}>{currency(p.price)}</s>{' '}</>}
+                      {currency(salePrice(p))}
+                    </span>
                     <span className="product-result-stock">Stock: {p.stockQuantity}</span>
                   </button>
                 </li>
@@ -926,7 +930,12 @@ export default function NewSalePage() {
                             )}
                           </>
                         ) : (
-                          currency(item.unitPrice)
+                          <>
+                            {currency(item.unitPrice)}
+                            {item.unitPrice < item.product.price && (
+                              <div className="price-list-hint">Oferta · Lista: {currency(item.product.price)}</div>
+                            )}
+                          </>
                         )}
                       </td>
                       <td>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { webCatalog, sync as syncApi } from '../../lib/ipc'
-import type { WebBanner, WebBannerLinkType, WebBannerTheme, WebCategory, WebProduct } from '../../types/ipc'
+import type { WebBanner, WebBannerLinkType, WebBannerOccasion, WebBannerProductOffer, WebBannerTheme, WebCategory, WebProduct } from '../../types/ipc'
 import { useConfirm } from '../../hooks/useConfirm'
 import { formatDate, localToday } from '../../lib/date'
+import BannerProductsPicker from './BannerProductsPicker'
 
 const EMPTY_FORM = {
   title: '',
@@ -15,8 +16,11 @@ const EMPTY_FORM = {
   linkProductId: null as number | null,
   linkCategoryId: null as number | null,
   linkUrl: '',
+  occasion: '' as WebBannerOccasion,
+  productOffers: [] as WebBannerProductOffer[],
   offerPrice: '',
   offerCompareAt: '',
+  inStore: true,
   showButton: true,
   buttonText: 'Ver oferta',
   dateFrom: '',
@@ -28,14 +32,25 @@ const EMPTY_FORM = {
 const LINK_TYPE_LABELS: Record<WebBannerLinkType, string> = {
   none: 'Sin link (solo informativo)',
   product: 'Un producto',
+  products: 'Varios productos elegidos (promoción)',
   category: 'Una categoría del catálogo',
   url: 'Otro link',
 }
 
-// Mismos colores que la web (recuadro de Pistas = dorado, header = azul).
-const THEME_STYLES: Record<WebBannerTheme, { bg: string; border: string; text: string; accent: string; accentText: string }> = {
-  gold: { bg: '#fff8e6', border: '#e8a020', text: '#23487f', accent: '#e8a020', accentText: '#23487f' },
-  navy: { bg: '#23487f', border: '#23487f', text: '#ffffff', accent: '#e8a020', accentText: '#23487f' },
+// Mismos colores que la web: todos los banners van en blanco.
+const PREVIEW = { bg: '#ffffff', border: '#e8d5b0', text: '#23487f', accent: '#e8a020' }
+
+// Ocasiones: en la web el banner va en blanco con los colores de la marca, las
+// fotos de los productos en círculos y un adorno (pandorabox-web/components/occasions.tsx).
+// El emoji es solo para esta vista previa.
+type OccasionInfo = { label: string; emoji: string; hint: string; title: string; badge: string }
+const OCCASIONS: Record<Exclude<WebBannerOccasion, ''>, OccasionInfo> = {
+  navidad: { label: 'Navidad', emoji: '🎅', hint: 'Hasta 8 fotos de los productos como bolas del arbolito en movimiento, con lucecitas y muérdago', title: '¡Llegó la Navidad a Pandora Box!', badge: 'Ofertas de Navidad' },
+  reyes:   { label: 'Reyes', emoji: '👑', hint: 'Hasta 8 fotos de los productos colgadas de un hilo dorado, con corona', title: '¡Se vienen los Reyes Magos!', badge: 'Ofertas de Reyes' },
+  nino:    { label: 'Día del Niño', emoji: '🎈', hint: 'Fotos en círculos, con globos', title: '¡Feliz Día del Niño!', badge: 'Día del Niño' },
+  madre:   { label: 'Día de la Madre', emoji: '🌷', hint: 'Fotos en círculos, con una flor', title: 'Un regalo para mamá', badge: 'Día de la Madre' },
+  padre:   { label: 'Día del Padre', emoji: '👔', hint: 'Fotos en círculos, con un moño', title: 'Un regalo para papá', badge: 'Día del Padre' },
+  ofertas: { label: 'Ofertas (todo el año)', emoji: '🏷️', hint: 'Fotos en círculos, con una etiqueta de descuento', title: 'Semana de ofertas', badge: 'Ofertas' },
 }
 
 // Precios sin centavos y con separador de miles (ej. "$ 99.900"), igual que el banner en la web.
@@ -62,6 +77,7 @@ function linkDescription(b: WebBanner): string {
   switch (b.linkType) {
     case 'product': return `Producto: ${b.linkProductName ?? '—'}`
     case 'category': return `Categoría: ${b.linkCategoryName ?? '—'}`
+    case 'products': return `${b.productOffers.length} producto${b.productOffers.length !== 1 ? 's' : ''} en promoción`
     case 'url': return b.linkUrl
     default: return 'Sin link'
   }
@@ -104,7 +120,10 @@ export default function WebBannersPage() {
   // Banner de producto sin imagen propia: se usa la primera imagen web del producto.
   const productImage = form.linkType === 'product'
     ? products.find(p => p.productId === form.linkProductId)?.images[0]?.filename ?? null
-    : null
+    : form.linkType === 'products'
+      ? form.productOffers.map(o => products.find(p => p.productId === o.productId))
+          .find(p => p && p.productStock > 0 && p.images[0])?.images[0]?.filename ?? null
+      : null
   const ownImage = editing?.imageFilename ?? null
   const shownImage = ownImage ?? productImage
 
@@ -133,6 +152,41 @@ export default function WebBannersPage() {
 
   const selectedProduct = products.find(p => p.productId === form.linkProductId) ?? null
 
+  // Al elegir la ocasión se completan los textos vacíos (o los que había puesto
+  // otra ocasión); los que escribió el usuario no se tocan.
+  function selectOccasion(occasion: WebBannerOccasion) {
+    setForm(prev => {
+      const before = prev.occasion ? OCCASIONS[prev.occasion] : null
+      const next = occasion ? OCCASIONS[occasion] : null
+      const suggest = (current: string, old: string | undefined, value: string | undefined) =>
+        current === '' || current === old ? value ?? '' : current
+      return {
+        ...prev,
+        occasion,
+        title: suggest(prev.title, before?.title, next?.title),
+        badge: suggest(prev.badge, before?.badge, next?.badge),
+      }
+    })
+  }
+
+  function selectLinkType(linkType: WebBannerLinkType) {
+    setForm(prev => ({
+      ...prev,
+      linkType,
+      buttonText: linkType === 'products' && prev.buttonText === 'Ver oferta' ? 'Ver ofertas'
+        : linkType !== 'products' && prev.buttonText === 'Ver ofertas' ? 'Ver oferta' : prev.buttonText,
+    }))
+  }
+
+  // Copia para la próxima fecha: mismos productos y precios, sin fechas ni imagen
+  // propia, y apagada hasta que se revise.
+  async function startDuplicate(b: WebBanner) {
+    const sortOrder = await webCatalog.getNextBannerSortOrder()
+    startEdit(b)
+    setEditing(null)
+    setForm(prev => ({ ...prev, dateFrom: '', dateTo: '', active: false, sortOrder }))
+  }
+
   async function startAdd() {
     setEditing(null)
     setForm({ ...EMPTY_FORM, sortOrder: await webCatalog.getNextBannerSortOrder() })
@@ -151,8 +205,11 @@ export default function WebBannersPage() {
       linkProductId: b.linkProductId,
       linkCategoryId: b.linkCategoryId,
       linkUrl: b.linkUrl,
+      occasion: b.occasion,
+      productOffers: b.productOffers,
       offerPrice: priceText(b.linkProductOfferPrice),
       offerCompareAt: priceText(b.linkProductCompareAtPrice),
+      inStore: b.linkType === 'product' || b.linkType === 'products' ? b.inStore : true,
       showButton: b.buttonText !== '',
       buttonText: b.buttonText || 'Ver oferta',
       dateFrom: b.dateFrom ?? '',
@@ -188,6 +245,9 @@ export default function WebBannersPage() {
         dateTo: form.dateTo || null,
         active: form.active,
         sortOrder: form.sortOrder,
+        occasion: form.occasion,
+        inStore: form.inStore,
+        productOffers: form.linkType === 'products' ? form.productOffers : undefined,
         productOffer: form.linkType === 'product' ? {
           offerPrice: form.offerPrice !== '' ? parseFloat(form.offerPrice) : null,
           compareAtPrice: form.offerCompareAt !== '' ? parseFloat(form.offerCompareAt) : null,
@@ -204,7 +264,7 @@ export default function WebBannersPage() {
   }
 
   async function handleDelete(b: WebBanner) {
-    if (!(await confirm(`¿Eliminar el banner "${b.title}"?`, { danger: true, confirmLabel: 'Eliminar' }))) return
+    if (!(await confirm(`¿Eliminar el banner "${b.title}"?${b.productOffers.some(o => o.offerPrice !== null) ? ' Sus productos vuelven al precio normal.' : ''}`, { danger: true, confirmLabel: 'Eliminar' }))) return
     await webCatalog.deleteBanner(b.id)
     if (editing?.id === b.id) cancelEdit()
     void load()
@@ -247,7 +307,7 @@ export default function WebBannersPage() {
 
   const hasLink = form.linkType !== 'none'
   const previewTextOnly = !imageUrl && !(hasLink && form.showButton && form.buttonText)
-  const theme = THEME_STYLES[form.theme]
+  const occasion = form.occasion ? OCCASIONS[form.occasion] : null
 
   return (
     <div className="page">
@@ -305,17 +365,24 @@ export default function WebBannersPage() {
                     <tr key={b.id} style={editing?.id === b.id ? { background: '#f8fafc' } : undefined}>
                       <td>{b.sortOrder}</td>
                       <td>
+                        {b.occasion && <span title={OCCASIONS[b.occasion].label}>{OCCASIONS[b.occasion].emoji} </span>}
                         {b.badge && <small className="muted">{b.badge} · </small>}
                         <strong>{b.title}</strong>
                         {b.imageFilename && <small className="muted"> 🖼️</small>}
                         {b.subtitle && <><br /><small className="muted">{b.subtitle}</small></>}
                       </td>
-                      <td><small>{linkDescription(b)}</small></td>
+                      <td>
+                        <small>{linkDescription(b)}</small>
+                        {(b.linkProductOfferPrice !== null || b.productOffers.some(o => o.offerPrice !== null)) && (
+                          <small className="muted" style={{ display: 'block' }}>{b.inStore ? 'Web y mostrador' : 'Solo web'}</small>
+                        )}
+                      </td>
                       <td><small>{vigencia(b)}</small></td>
                       <td><span className={status.className}>{status.label}</span></td>
                       <td>
                         <div style={{ display: 'flex', gap: 8 }}>
                           <button className="btn btn-ghost btn-sm" onClick={() => startEdit(b)}>Editar</button>
+                          <button className="btn btn-ghost btn-sm" title="Crear otro banner a partir de este" onClick={() => void startDuplicate(b)}>Duplicar</button>
                           <button className="btn btn-ghost btn-sm" style={{ color: 'var(--color-danger)' }} onClick={() => void handleDelete(b)}>Eliminar</button>
                         </div>
                       </td>
@@ -330,18 +397,20 @@ export default function WebBannersPage() {
           {(form.title || editing) && (
             <div style={{ marginTop: 24 }}>
               <h3 className="sysparam-section-title">Vista previa</h3>
+              {occasion && <p className="field-hint">En la web: {occasion.hint.toLowerCase()}.</p>}
               <div style={{
                 display: 'flex', gap: 16, alignItems: 'center', padding: 16, borderRadius: 16,
-                background: theme.bg, border: `1px solid ${theme.border}`, color: theme.text,
+                background: PREVIEW.bg, border: `1px solid ${PREVIEW.border}`, boxShadow: '0 4px 14px rgba(35, 72, 127, 0.1)', color: PREVIEW.text,
               }}>
                 {imageUrl && (
                   <img src={imageUrl} alt="" style={{ width: 120, height: 120, objectFit: 'cover', borderRadius: 12, flexShrink: 0 }} />
                 )}
+                {occasion && <span style={{ fontSize: 34, flexShrink: 0 }}>{occasion.emoji}</span>}
                 {/* Solo texto (sin imagen ni botón): centrado, igual que en la web */}
                 <div style={{ flex: 1, textAlign: previewTextOnly ? 'center' : 'left' }}>
                   {form.badge && (
                     <span style={{ display: 'inline-block', fontSize: 11, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase',
-                      padding: '2px 8px', borderRadius: 999, background: theme.accent, color: theme.accentText, marginBottom: 6 }}>
+                      padding: '2px 8px', borderRadius: 999, background: PREVIEW.accent, color: PREVIEW.text, marginBottom: 6 }}>
                       {form.badge}
                     </span>
                   )}
@@ -361,7 +430,7 @@ export default function WebBannersPage() {
                   {form.finePrint && <div style={{ fontSize: 11, opacity: 0.6, marginTop: 6 }}>{form.finePrint}</div>}
                 </div>
                 {hasLink && form.showButton && form.buttonText && (
-                  <span style={{ fontSize: 13, fontWeight: 600, padding: '8px 16px', borderRadius: 999, background: theme.accent, color: theme.accentText, flexShrink: 0 }}>
+                  <span style={{ fontSize: 13, fontWeight: 600, padding: '8px 16px', borderRadius: 999, background: PREVIEW.accent, color: PREVIEW.text, flexShrink: 0 }}>
                     {form.buttonText} →
                   </span>
                 )}
@@ -373,6 +442,19 @@ export default function WebBannersPage() {
         {/* Formulario */}
         <div className="sysparam-section">
           <h2 className="sysparam-section-title">{editing ? `Editar: ${editing.title}` : 'Nuevo banner'}</h2>
+
+          <div className="form-group">
+            <label className="label">Ocasión</label>
+            <select className="select" value={form.occasion} onChange={e => selectOccasion(e.target.value as WebBannerOccasion)}>
+              <option value="">Ninguna (banner común)</option>
+              {(Object.keys(OCCASIONS) as Array<keyof typeof OCCASIONS>).map(o => (
+                <option key={o} value={o}>{OCCASIONS[o].emoji} {OCCASIONS[o].label}</option>
+              ))}
+            </select>
+            <span className="field-hint">
+              {occasion ? `${occasion.hint}. Ocupa todo el ancho de la home.` : 'Elegí una fecha especial para sumarle un adorno.'}
+            </span>
+          </div>
 
           <div className="form-group">
             <label className="label">Título *</label>
@@ -390,13 +472,6 @@ export default function WebBannersPage() {
               <input className="input" maxLength={24} value={form.badge} onChange={e => set('badge', e.target.value)}
                 placeholder="Ej: OFERTA" />
             </div>
-            <div className="form-group">
-              <label className="label">Estilo</label>
-              <select className="select" value={form.theme} onChange={e => set('theme', e.target.value as WebBannerTheme)}>
-                <option value="gold">Dorado (claro)</option>
-                <option value="navy">Azul (oscuro)</option>
-              </select>
-            </div>
           </div>
           <div className="form-group">
             <label className="label">Letra chica</label>
@@ -406,7 +481,7 @@ export default function WebBannersPage() {
 
           <div className="form-group">
             <label className="label">Al hacer click lleva a</label>
-            <select className="select" value={form.linkType} onChange={e => set('linkType', e.target.value as WebBannerLinkType)}>
+            <select className="select" value={form.linkType} onChange={e => selectLinkType(e.target.value as WebBannerLinkType)}>
               {(Object.keys(LINK_TYPE_LABELS) as WebBannerLinkType[]).map(t => (
                 <option key={t} value={t}>{LINK_TYPE_LABELS[t]}</option>
               ))}
@@ -455,6 +530,32 @@ export default function WebBannersPage() {
                     : <>Sin fecha "hasta", la oferta sigue hasta que vacíes los precios.</>}
                 </span>
               })()}
+            </div>
+          )}
+          {form.linkType === 'products' && (
+            <>
+              <BannerProductsPicker products={products} categories={categories}
+                value={form.productOffers} onChange={v => set('productOffers', v)} />
+              <p className="field-hint" style={{ marginTop: -6, marginBottom: 14 }}>
+                El botón abre una página de la tienda con estos productos. Los precios de oferta valen
+                {form.dateTo ? ` hasta el ${formatDate(form.dateTo)}` : ' mientras el banner esté activo (poné "Vigente hasta" para que venzan solos)'}.
+                Si se quedan todos sin stock, el banner se oculta solo.
+              </p>
+            </>
+          )}
+          {(form.linkType === 'product' || form.linkType === 'products') && (
+            <div className="form-group">
+              <label className="wc-switch-label">
+                <input type="checkbox" className="wc-switch-input" checked={form.inStore}
+                  onChange={e => set('inStore', e.target.checked)} />
+                <span className="wc-switch"></span>
+                <span>Vale también en el mostrador</span>
+              </label>
+              <span className="field-hint">
+                {form.inStore
+                  ? 'Nueva Venta y Cambios toman el precio de oferta mientras esté vigente.'
+                  : 'Oferta exclusiva de la web: en el mostrador se cobra el precio de lista.'}
+              </span>
             </div>
           )}
           {form.linkType === 'category' && (
@@ -521,7 +622,7 @@ export default function WebBannersPage() {
           </div>
 
           <div className="form-group">
-            <label className="label">Imagen {form.linkType === 'product' ? '' : '(opcional)'}</label>
+            <label className="label">Imagen {form.linkType === 'product' || form.linkType === 'products' ? '' : '(opcional)'}</label>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               {imageUrl && <img src={imageUrl} alt="" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8 }} />}
               {editing ? (
@@ -535,12 +636,14 @@ export default function WebBannersPage() {
                     </button>
                   )}
                 </>
-              ) : form.linkType !== 'product' && (
+              ) : form.linkType !== 'product' && form.linkType !== 'products' && (
                 <span className="field-hint">Guardá el banner para poder cargarle una imagen.</span>
               )}
             </div>
             <span className="field-hint">
-              {form.linkType === 'product' && !ownImage
+              {form.linkType === 'products' && !ownImage
+                ? 'Con una ocasión elegida se ven las fotos de los primeros 8 productos con stock (la 1ª es la más grande); si no, la del primero. Si cargás una imagen propia, se usa solo esa.'
+                : form.linkType === 'product' && !ownImage
                 ? (productImage ? 'Se usa la primera imagen del producto en el catálogo web.' : 'El producto no tiene imágenes en el catálogo web.')
                 : 'Se muestra cuadrada a la izquierda. Sin imagen, el banner es solo texto.'}
             </span>

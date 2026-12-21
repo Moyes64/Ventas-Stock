@@ -37,6 +37,7 @@ const EMPTY_FORM: FormState = {
 const LINK_TYPE_LABELS: Record<WebBannerLinkType, string> = {
   none: 'Sin link (solo informativo)',
   product: 'Un producto',
+  products: 'Varios productos (se eligen en Ventas-Stock)',
   category: 'Una categoría del catálogo',
   url: 'Otro link',
 }
@@ -84,6 +85,7 @@ function linkDescription(b: WebBanner): string {
   switch (b.linkType) {
     case 'product': return `Producto: ${b.linkProductName ?? '—'}`
     case 'category': return `Categoría: ${b.linkCategoryName ?? '—'}`
+    case 'products': return `${b.productOffers.length} productos en promoción`
     case 'url': return b.linkUrl
     default: return 'Sin link'
   }
@@ -342,13 +344,6 @@ export default function BannersView() {
             <label>Etiqueta</label>
             <input maxLength={24} value={form.badge} onChange={e => set('badge', e.target.value)} placeholder="Ej: OFERTA" />
           </div>
-          <div className="field" style={{ flex: 1 }}>
-            <label>Estilo</label>
-            <select value={form.theme} onChange={e => set('theme', e.target.value as WebBannerTheme)}>
-              <option value="gold">Dorado (claro)</option>
-              <option value="navy">Azul (oscuro)</option>
-            </select>
-          </div>
         </div>
         <div className="field">
           <label>Letra chica</label>
@@ -359,7 +354,8 @@ export default function BannersView() {
         <div className="field">
           <label>Al hacer click lleva a</label>
           <select value={form.linkType} onChange={e => set('linkType', e.target.value as WebBannerLinkType)}>
-            {(Object.keys(LINK_TYPE_LABELS) as WebBannerLinkType[]).map(t => (
+            {(Object.keys(LINK_TYPE_LABELS) as WebBannerLinkType[])
+              .filter(t => t !== 'products' || editing?.linkType === 'products').map(t => (
               <option key={t} value={t}>{LINK_TYPE_LABELS[t]}</option>
             ))}
           </select>

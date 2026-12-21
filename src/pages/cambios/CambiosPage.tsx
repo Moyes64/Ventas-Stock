@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { cambios, credits } from '../../lib/ipc'
+import { salePrice } from '../../lib/price'
 import type { ExchangePreview, ExchangeRecord, Product } from '../../types/ipc'
 import FreeExchangeTab from './FreeExchangeTab'
 import ProductSearchBox from './ProductSearchBox'
@@ -256,7 +257,7 @@ export default function CambiosPage() {
                 </p>
                 {!newProduct ? (
                   <ProductSearchBox
-                    onPick={p => { setNewProduct(p); setNewQty(1); setNewUnitPrice(p.price) }}
+                    onPick={p => { setNewProduct(p); setNewQty(1); setNewUnitPrice(salePrice(p)) }}
                     placeholder="Código de barras o nombre del producto..."
                   />
                 ) : (

@@ -111,6 +111,8 @@ export interface SyncWebBanner {
   dateFrom: string | null
   dateTo: string | null
   sortOrder: number
+  occasion: string                 // '' = banner común; si no, adornos y colores de la ocasión
+  productIds: number[] | null      // promoción con varios productos (linkHref = '/catalogo?oferta=<id>')
 }
 
 // ── Web orders (pull) ────────────────────────────────────────────────────

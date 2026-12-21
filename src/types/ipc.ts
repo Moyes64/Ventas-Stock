@@ -94,6 +94,8 @@ export interface Product {
   supplierId: number | null
   supplierCode: string
   price: number
+  /** Precio de oferta vigente hoy en el mostrador (banners con "Vale también en el mostrador"); null = sin oferta. `price` es siempre el de lista. */
+  offerPrice: number | null
   cost: number
   taxRateId: number
   gainPercent: number
@@ -633,7 +635,15 @@ export interface WebProduct {
 }
 
 export type WebBannerTheme = 'gold' | 'navy'
-export type WebBannerLinkType = 'none' | 'product' | 'category' | 'url'
+export type WebBannerLinkType = 'none' | 'product' | 'products' | 'category' | 'url'
+/** Ocasión del banner: define colores y adornos en la web ('' = banner común) */
+export type WebBannerOccasion = '' | 'navidad' | 'reyes' | 'nino' | 'madre' | 'padre' | 'ofertas'
+
+/** Producto elegido para un banner de campaña; offerPrice null = va a su precio actual */
+export interface WebBannerProductOffer {
+  productId: number
+  offerPrice: number | null
+}
 
 export interface WebBanner {
   id: number
@@ -662,6 +672,11 @@ export interface WebBanner {
   linkProductCompareAtPrice: number | null
   linkProductImageFilename: string | null
   linkCategoryName: string | null
+  occasion: WebBannerOccasion
+  /** Los precios de oferta de este banner valen también en el mostrador (si no, solo en la web) */
+  inStore: boolean
+  /** Solo con linkType 'products': los productos de la promoción */
+  productOffers: WebBannerProductOffer[]
 }
 
 export interface SaveWebBannerInput {
@@ -680,6 +695,12 @@ export interface SaveWebBannerInput {
   active: boolean
   sortOrder: number
   productOffer?: { offerPrice: number | null; compareAtPrice: number | null }
+  /** undefined = no tocar la que ya tiene */
+  occasion?: WebBannerOccasion
+  /** undefined = no tocar la que ya tiene (banner nuevo: solo web) */
+  inStore?: boolean
+  /** Solo con linkType 'products'. undefined = no tocar la selección que ya tiene */
+  productOffers?: WebBannerProductOffer[]
 }
 
 export interface WebBannersConfig {

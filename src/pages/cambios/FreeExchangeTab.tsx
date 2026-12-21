@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { customers, credits, freeExchange } from '../../lib/ipc'
+import { salePrice } from '../../lib/price'
 import type { Product, Customer, FreeExchangeItemInput, FreeExchangeRecord } from '../../types/ipc'
 import { formatDateTime } from '../../lib/date'
 import ProductSearchBox from './ProductSearchBox'
@@ -17,7 +18,7 @@ function addProductLine(product: Product, setLines: React.Dispatch<React.SetStat
     if (existing) {
       return prev.map(l => l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l)
     }
-    return [...prev, { product, quantity: 1, unitPrice: product.price }]
+    return [...prev, { product, quantity: 1, unitPrice: salePrice(product) }]
   })
 }
 
@@ -69,7 +70,12 @@ function CartSection({
               display: 'flex', alignItems: 'center', gap: '6px', backgroundColor: 'white',
               padding: '6px 8px', borderRadius: '6px', border: '1px solid #e5e7eb',
             }}>
-              <span style={{ flex: 1, fontSize: '12px', fontWeight: 600 }}>{line.product.name}</span>
+              <span style={{ flex: 1, fontSize: '12px', fontWeight: 600 }}>
+                {line.product.name}
+                {line.product.offerPrice !== null && (
+                  <small style={{ display: 'block', fontWeight: 400, color: '#16a34a' }}>En oferta · Lista: {fmt(line.product.price)}</small>
+                )}
+              </span>
               <input
                 type="number" min={1} value={line.quantity}
                 onChange={e => onQtyChange(line.product.id, Math.max(1, Number(e.target.value) || 1))}

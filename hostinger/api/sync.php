@@ -180,18 +180,29 @@ try {
     // mostrar ninguno). Se usa isset y no !empty para que una lista vacía
     // también borre los que había.
     if (isset($payload['webBanners']) && is_array($payload['webBanners'])) {
+        // Una PC con una versión anterior no manda ocasión ni productos: se conservan
+        // los que ya había, para que su sincronización no rompa la promoción.
+        $prevBanners = [];
+        foreach ($pdo->query('SELECT id, occasion, product_ids FROM web_banners') as $r) $prevBanners[(int)$r['id']] = $r;
         $pdo->exec('DELETE FROM web_banners');
         $stmtBanner = $pdo->prepare("
             INSERT INTO web_banners
                 (id, title, subtitle, badge, fine_print, theme, image_filename, link_href,
-                 link_product_id, button_text, date_from, date_to, sort_order)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                 link_product_id, button_text, date_from, date_to, sort_order, occasion, product_ids)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ");
         foreach ($payload['webBanners'] as $b) {
             $image = $b['imageFilename'] ?? null;
             // Solo nombres generados por Electron (banner_<id>_<ts>.jpg): upload-image.php
             // escribe el archivo con este nombre.
             if ($image !== null && !preg_match('/^banner_\d+_\d+\.jpg$/', $image)) $image = null;
+            $prev = $prevBanners[(int)$b['id']] ?? null;
+            if (array_key_exists('productIds', $b)) {
+                $ids = is_array($b['productIds']) ? array_filter(array_map('intval', $b['productIds'])) : [];
+                $productIds = $ids ? implode(',', $ids) : null;
+            } else {
+                $productIds = $prev['product_ids'] ?? null;
+            }
             $stmtBanner->execute([
                 (int)$b['id'],
                 $b['title'] ?? '',
@@ -206,6 +217,8 @@ try {
                 $b['dateFrom'] ?? null,
                 $b['dateTo'] ?? null,
                 (int)($b['sortOrder'] ?? 0),
+                substr((string)($b['occasion'] ?? $prev['occasion'] ?? ''), 0, 20),
+                $productIds,
             ]);
             $stats['banners'] = ($stats['banners'] ?? 0) + 1;
         }

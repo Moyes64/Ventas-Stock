@@ -186,7 +186,10 @@ export default function ProductsPage() {
                   <td><code>{p.sku}</code></td>
                   <td><code>{p.barcode ?? '—'}</code></td>
                   <td>{p.name}</td>
-                  <td>{currency(p.price)}</td>
+                  <td>
+                    {currency(p.price)}
+                    {p.offerPrice !== null && <small style={{ display: 'block', color: 'var(--color-success, #16a34a)' }}>Oferta: {currency(p.offerPrice)}</small>}
+                  </td>
                   <td>{currency(p.cost)}</td>
                   <td className={p.stockQuantity <= p.stockMin && p.stockMin > 0 ? 'stock-low' : ''}>
                     {p.stockQuantity}

@@ -525,6 +525,10 @@ function initSchema(): void {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
     ");
 
+    // Ocasión (adornos) y productos de una promoción (ids por coma) — no destructiva
+    try { $pdo->exec("ALTER TABLE web_banners ADD COLUMN occasion VARCHAR(20) NOT NULL DEFAULT ''"); } catch (\Exception $e) {}
+    try { $pdo->exec("ALTER TABLE web_banners ADD COLUMN product_ids TEXT NULL"); } catch (\Exception $e) {}
+
     // Rate limiting — registro de búsquedas (mismo criterio que order_creation_attempts)
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS search_log_attempts (

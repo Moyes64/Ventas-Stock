@@ -1,4 +1,5 @@
 import type { Database } from 'better-sqlite3'
+import { localToday } from '../../lib/date'
 import type { Product, Category, TaxRate, CreateProductInput, UpdateProductInput } from './types'
 
 interface ProductRow {
@@ -11,6 +12,7 @@ interface ProductRow {
   supplier_id: number | null
   supplier_code: string
   price: number
+  offer_price: number | null
   cost: number
   tax_rate_id: number
   gain_percent: number
@@ -24,15 +26,45 @@ interface ProductRow {
 export class ProductRepository {
   constructor(private readonly db: Database) {}
 
+  private bannerExtras = false
+
+  // Solo las ofertas de un banner con "Vale también en el mostrador" (la tabla la
+  // crea web-catalog/banners.ts con el primer banner que la necesita).
+  // Misma regla de vigencia que applyOffer() en hostinger/api/db.php, para que el
+  // mostrador cobre lo mismo que muestra la web. Solo si baja el precio de lista
+  // (la web puede tener un precio propio más alto) y el producto está publicado.
+  private select(): string {
+    this.bannerExtras ||= Boolean(
+      this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_banner_extras'`).get()
+    )
+    if (!this.bannerExtras) return 'SELECT products.*, NULL AS offer_price FROM products'
+    const today = localToday()
+    return `SELECT products.*, (
+      SELECT wp.offer_price FROM web_products wp
+      WHERE wp.product_id = products.id AND wp.visible = 1
+        AND wp.offer_price > 0 AND wp.offer_price < products.price
+        AND (wp.offer_from IS NULL OR wp.offer_from <= '${today}')
+        AND (wp.offer_to IS NULL OR wp.offer_to >= '${today}')
+        AND EXISTS (
+          SELECT 1 FROM web_banner_extras x JOIN web_banners b ON b.id = x.banner_id
+          WHERE x.in_store = 1 AND b.date_from IS wp.offer_from AND b.date_to IS wp.offer_to
+            AND ((b.link_type = 'product' AND b.link_product_id = wp.product_id)
+              OR EXISTS (SELECT 1 FROM json_each(x.product_offers) j
+                          WHERE json_extract(j.value, '$.productId') = wp.product_id
+                            AND json_extract(j.value, '$.offerPrice') = wp.offer_price)))
+      LIMIT 1) AS offer_price
+      FROM products`
+  }
+
   findById(id: number): Product | undefined {
     const row = this.db
-      .prepare('SELECT * FROM products WHERE id = ?')
+      .prepare(`${this.select()} WHERE id = ?`)
       .get(id) as ProductRow | undefined
     return row ? this.mapRow(row) : undefined
   }
 
   findByBarcode(barcode: string): Product | undefined {
-    const stmt = this.db.prepare('SELECT * FROM products WHERE barcode = ? AND active = 1')
+    const stmt = this.db.prepare(`${this.select()} WHERE barcode = ? AND active = 1`)
     const row = stmt.get(barcode) as ProductRow | undefined
     if (row) return this.mapRow(row)
 
@@ -52,7 +84,7 @@ export class ProductRepository {
 
   findBySku(sku: string): Product | undefined {
     const row = this.db
-      .prepare('SELECT * FROM products WHERE sku = ?')
+      .prepare(`${this.select()} WHERE sku = ?`)
       .get(sku) as ProductRow | undefined
     return row ? this.mapRow(row) : undefined
   }
@@ -62,7 +94,7 @@ export class ProductRepository {
     const activeClause = activeOnly ? 'AND active = 1' : ''
     const rows = this.db
       .prepare(
-        `SELECT * FROM products
+        `${this.select()}
          WHERE (name LIKE ? OR sku LIKE ? OR barcode LIKE ?) ${activeClause}
          ORDER BY name ASC
          LIMIT 100`
@@ -74,7 +106,7 @@ export class ProductRepository {
   list(activeOnly = true): Product[] {
     const activeClause = activeOnly ? 'WHERE active = 1' : ''
     const rows = this.db
-      .prepare(`SELECT * FROM products ${activeClause} ORDER BY name ASC`)
+      .prepare(`${this.select()} ${activeClause} ORDER BY name ASC`)
       .all() as ProductRow[]
     return rows.map(r => this.mapRow(r))
   }
@@ -82,7 +114,7 @@ export class ProductRepository {
   listLowStock(): Product[] {
     const rows = this.db
       .prepare(
-        `SELECT * FROM products
+        `${this.select()}
          WHERE active = 1 AND stock_quantity <= stock_min AND stock_min > 0
          ORDER BY stock_quantity ASC`
       )
@@ -185,6 +217,7 @@ export class ProductRepository {
       supplierId: row.supplier_id,
       supplierCode: row.supplier_code,
       price: row.price,
+      offerPrice: row.offer_price,
       cost: row.cost,
       taxRateId: row.tax_rate_id,
       gainPercent: row.gain_percent,
