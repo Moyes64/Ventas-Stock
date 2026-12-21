@@ -5,6 +5,7 @@ import type { Database } from 'better-sqlite3'
 import type {
   WebBanner, SaveWebBannerInput, WebBannersConfig, WebBannerOccasion, WebBannerProductOffer,
 } from './types'
+import { EXTRAS_TABLE } from './campaign-prices'
 import { compressImage, compressImageBuffer } from './service'
 import { removeImage, writeImage } from './image-store'
 import { usesSharedDb } from '../principal/service'
@@ -49,13 +50,12 @@ interface WebBannerRow {
 
 const OCCASIONS: WebBannerOccasion[] = ['', 'navidad', 'reyes', 'nino', 'madre', 'padre', 'ofertas']
 
-// Ocasión y productos de la promoción van en una tabla aparte, que se crea la
+// Ocasión y productos de la promoción van en una tabla aparte (EXTRAS_TABLE), que se crea la
 // primera vez que se guarda uno (no en una migración: una migración nueva haría
 // que las PCs con la versión anterior no arranquen hasta actualizarlas, ver
 // migrate.ts). En web_banners el banner queda como link_type 'url' a
 // /catalogo?oferta=<id>, así una versión anterior lo sigue publicando bien.
 // La lee también el catálogo para el precio del mostrador (catalog/repository.ts).
-const EXTRAS_TABLE = 'web_banner_extras'
 
 function parseOffers(raw: string | null): WebBannerProductOffer[] {
   if (!raw) return []
@@ -208,7 +208,11 @@ export class WebBannersService {
     if (!OCCASIONS.includes(occasion)) throw new Error('La ocasión del banner no es válida.')
     const productOffers = input.linkType === 'products'
       ? (input.productOffers ?? previous?.productOffers ?? [])
-          .map(o => ({ productId: o.productId, offerPrice: o.offerPrice }))
+          .map(o => ({
+            productId: o.productId, offerPrice: o.offerPrice,
+            ...(typeof o.pct === 'number' ? { pct: o.pct } : {}),
+            ...(o.general ? { general: true } : {}),
+          }))
       : null
     if (productOffers) this.validateOffers(productOffers)
 

@@ -5,7 +5,8 @@
     "vite.config.ts",
     "electron/**/*",
     "database/**/*",
-    "scripts/**/*"
+    "scripts/**/*",
+    "src/lib/banner-discounts.ts"
   ],
   "compilerOptions": {
     "composite": true,

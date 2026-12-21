@@ -102,6 +102,10 @@ export type WebBannerOccasion = '' | 'navidad' | 'reyes' | 'nino' | 'madre' | 'p
 export interface WebBannerProductOffer {
   productId: number
   offerPrice: number | null
+  /** % de descuento cargado; sin valor si se cargó el precio a mano */
+  pct?: number
+  /** Sigue el descuento general del banner (pct es el general) */
+  general?: boolean
 }
 
 export interface WebBanner {

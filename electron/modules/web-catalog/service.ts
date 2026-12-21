@@ -10,6 +10,7 @@ import type {
 } from './types'
 import { parseGiftCategories, serializeGiftCategories } from './giftCategories'
 import { imagePath, removeImage, writeImage } from './image-store'
+import { refreshCampaignPrices } from './campaign-prices'
 import { sqlLocalNow } from '../../lib/date'
 
 // Las imágenes se suben tal cual a Hostinger y de ahí las optimiza Vercel
@@ -272,6 +273,7 @@ export class WebCatalogService {
         WHERE product_id=?
       `).run(input.offer.price, input.offer.from || null, input.offer.to || null, input.productId)
     }
+    refreshCampaignPrices(this.db) // por si cambió el precio web
     return this.getWebProduct(input.productId)!
   }
 

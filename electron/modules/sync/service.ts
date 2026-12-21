@@ -24,6 +24,7 @@ import type { FinanceAccount } from '../finance/types'
 import { SystemParamsService } from '../system-params/service'
 import { FinanceService } from '../finance/service'
 import { WebBannersService, campaignUrl } from '../web-catalog/banners'
+import { refreshCampaignPrices } from '../web-catalog/campaign-prices'
 import { runAsSystem } from '../auth/actor'
 import { isPrincipalPc, principalName, usesSharedDb } from '../principal/service'
 import { imagePath } from '../web-catalog/image-store'
@@ -244,6 +245,7 @@ export class SyncService {
   // ── Payload builder ───────────────────────────────────────────────────────
 
   private buildPayload(): SyncPayload {
+    refreshCampaignPrices(this.db)
     const today = localToday()
     const empresa = process.env.VITE_EMPRESA_RAZON_SOCIAL ?? 'Empresa'
 

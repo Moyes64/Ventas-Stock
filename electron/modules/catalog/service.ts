@@ -1,13 +1,14 @@
 import type { Database } from 'better-sqlite3'
 import { ProductRepository } from './repository'
 import { StockRepository } from '../stock/repository'
+import { refreshCampaignPrices } from '../web-catalog/campaign-prices'
 import type { Product, Category, TaxRate, CreateProductInput, UpdateProductInput } from './types'
 
 export class ProductService {
   private readonly repo: ProductRepository
   private readonly stockRepo: StockRepository
 
-  constructor(db: Database) {
+  constructor(private readonly db: Database) {
     this.repo = new ProductRepository(db)
     this.stockRepo = new StockRepository(db)
   }
@@ -74,6 +75,7 @@ export class ProductService {
     const existing = this.repo.findById(id)
     if (!existing) throw new Error(`Producto no encontrado: ${id}`)
     this.repo.update(id, data)
+    if (data.price !== undefined && data.price !== existing.price) refreshCampaignPrices(this.db)
     const updated = this.repo.findById(id)
     if (!updated) throw new Error(`Producto no encontrado: ${id}`)
     return updated

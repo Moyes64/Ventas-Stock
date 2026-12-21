@@ -3,6 +3,7 @@ import fs from 'fs'
 import type { Database } from 'better-sqlite3'
 import { parsePriceExcel } from '../modules/price-update/parser'
 import { ProductRepository } from '../modules/catalog/repository'
+import { refreshCampaignPrices } from '../modules/web-catalog/campaign-prices'
 
 /** Ítem listo para aplicar: precio nuevo ya validado/redondeado por el usuario */
 export interface PriceUpdateItem {
@@ -46,6 +47,7 @@ export function registerPriceUpdateHandlers(db: Database): void {
       }
     })
     applyAll(updates)
+    refreshCampaignPrices(db)
     return { updated: updates.length }
   })
 

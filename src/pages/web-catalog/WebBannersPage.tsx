@@ -4,7 +4,8 @@ import { webCatalog, sync as syncApi } from '../../lib/ipc'
 import type { WebBanner, WebBannerLinkType, WebBannerOccasion, WebBannerProductOffer, WebBannerTheme, WebCategory, WebProduct } from '../../types/ipc'
 import { useConfirm } from '../../hooks/useConfirm'
 import { formatDate, localToday } from '../../lib/date'
-import BannerProductsPicker from './BannerProductsPicker'
+import BannerProductsPicker, { regularPrice } from './BannerProductsPicker'
+import { readOffers, withGeneral } from '../../lib/banner-discounts'
 
 const EMPTY_FORM = {
   title: '',
@@ -18,6 +19,7 @@ const EMPTY_FORM = {
   linkUrl: '',
   occasion: '' as WebBannerOccasion,
   productOffers: [] as WebBannerProductOffer[],
+  generalPct: null as number | null,
   offerPrice: '',
   offerCompareAt: '',
   inStore: true,
@@ -96,6 +98,7 @@ export default function WebBannersPage() {
   const [imageUrl, setImageUrl]     = useState<string | null>(null)
   const [saving, setSaving]         = useState(false)
   const [error, setError]           = useState<string | null>(null)
+  const [confirmPending, setConfirmPending] = useState(false)
   const [publishMsg, setPublishMsg] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
 
@@ -188,12 +191,17 @@ export default function WebBannersPage() {
   }
 
   async function startAdd() {
+    setConfirmPending(false)
     setEditing(null)
     setForm({ ...EMPTY_FORM, sortOrder: await webCatalog.getNextBannerSortOrder() })
     setError(null)
   }
 
+  const regularOf = (id: number) => { const p = products.find(x => x.productId === id); return p && regularPrice(p) }
+
   function startEdit(b: WebBanner) {
+    const { offers, general } = readOffers(b.productOffers, regularOf)
+    setConfirmPending(false)
     setEditing(b)
     setForm({
       title: b.title,
@@ -206,7 +214,8 @@ export default function WebBannersPage() {
       linkCategoryId: b.linkCategoryId,
       linkUrl: b.linkUrl,
       occasion: b.occasion,
-      productOffers: b.productOffers,
+      productOffers: offers,
+      generalPct: general,
       offerPrice: priceText(b.linkProductOfferPrice),
       offerCompareAt: priceText(b.linkProductCompareAtPrice),
       inStore: b.linkType === 'product' || b.linkType === 'products' ? b.inStore : true,
@@ -221,12 +230,31 @@ export default function WebBannersPage() {
   }
 
   function cancelEdit() {
+    setConfirmPending(false)
     setEditing(null)
     setForm(EMPTY_FORM)
     setError(null)
   }
 
-  async function handleSave() {
+  // Productos de la promoción que quedaron a precio normal
+  const pendingOffers = form.linkType === 'products'
+    ? form.productOffers.filter(o => o.offerPrice === null && regularOf(o.productId) !== undefined)
+    : []
+
+  function handleSaveClick() {
+    if (pendingOffers.length > 0) setConfirmPending(true)
+    else void handleSave(form.productOffers)
+  }
+
+  function applyGeneralAndSave(general: number) {
+    const offers = form.productOffers.map(o => pendingOffers.includes(o) ? withGeneral(o, general, regularOf(o.productId)!) : o)
+    set('productOffers', offers)
+    // Si el redondeo dejó alguno sin descuento, el aviso sigue abierto con ese
+    if (!offers.some(o => o.offerPrice === null && regularOf(o.productId) !== undefined)) void handleSave(offers)
+  }
+
+  async function handleSave(productOffers: WebBannerProductOffer[]) {
+    setConfirmPending(false)
     setSaving(true)
     setError(null)
     try {
@@ -247,7 +275,7 @@ export default function WebBannersPage() {
         sortOrder: form.sortOrder,
         occasion: form.occasion,
         inStore: form.inStore,
-        productOffers: form.linkType === 'products' ? form.productOffers : undefined,
+        productOffers: form.linkType === 'products' ? productOffers : undefined,
         productOffer: form.linkType === 'product' ? {
           offerPrice: form.offerPrice !== '' ? parseFloat(form.offerPrice) : null,
           compareAtPrice: form.offerCompareAt !== '' ? parseFloat(form.offerCompareAt) : null,
@@ -535,7 +563,8 @@ export default function WebBannersPage() {
           {form.linkType === 'products' && (
             <>
               <BannerProductsPicker products={products} categories={categories}
-                value={form.productOffers} onChange={v => set('productOffers', v)}
+                value={form.productOffers} general={form.generalPct}
+                onChange={(productOffers, generalPct) => setForm(prev => ({ ...prev, productOffers, generalPct }))}
                 showPhotos={form.occasion !== '' && !ownImage} />
               <p className="field-hint" style={{ marginTop: -6, marginBottom: 14 }}>
                 El botón abre una página de la tienda con estos productos. Los precios de oferta valen
@@ -653,8 +682,25 @@ export default function WebBannersPage() {
           </div>
 
           {error && <p className="error">{error}</p>}
+          {confirmPending && pendingOffers.length > 0 && (
+            <div role="alert" style={{ border: '1px solid var(--color-danger)', borderRadius: 8, padding: 10, marginTop: 8, fontSize: 13 }}>
+              <strong>⚠️ {pendingOffers.length === 1 ? 'Quedó 1 producto' : `Quedaron ${pendingOffers.length} productos`} sin descuento:</strong>
+              <ul style={{ margin: '6px 0 8px', paddingLeft: 18, maxHeight: 120, overflowY: 'auto' }}>
+                {pendingOffers.map(o => <li key={o.productId}>{products.find(p => p.productId === o.productId)?.productName}</li>)}
+              </ul>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {form.generalPct !== null && pendingOffers.some(o => !o.general) && (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => applyGeneralAndSave(form.generalPct!)}>
+                    Aplicar {form.generalPct}% y guardar
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleSave(form.productOffers)}>Guardar igual, a precio normal</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmPending(false)}>Volver a revisar</button>
+              </div>
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <button className="btn btn-primary" onClick={() => void handleSave()} disabled={saving}>
+            <button className="btn btn-primary" onClick={handleSaveClick} disabled={saving}>
               {saving ? 'Guardando...' : '💾 Guardar'}
             </button>
             {editing && <button className="btn btn-ghost" onClick={cancelEdit}>Cancelar</button>}

@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type InputHTMLAttributes } from 'react'
 import type { WebBannerProductOffer, WebCategory, WebProduct } from '../../types/ipc'
 import { formatDate } from '../../lib/date'
+import { changeGeneral, isValidPct, shownPct, withGeneral, withPct, withPrice } from '../../lib/banner-discounts'
 import BannerPhotoMap, { MAX_PHOTOS } from './BannerPhotoMap'
 
 interface Props {
@@ -9,27 +10,40 @@ interface Props {
   value: WebBannerProductOffer[]
   /** Con ocasión y sin imagen propia: el banner lleva las fotos de los primeros productos */
   showPhotos: boolean
-  onChange: (value: WebBannerProductOffer[]) => void
+  /** Descuento general: lo toman los productos nuevos y los que no tienen uno propio */
+  general: number | null
+  onChange: (value: WebBannerProductOffer[], general: number | null) => void
 }
 
-const regularPrice = (p: WebProduct) => p.webPrice ?? p.productPrice
+export const regularPrice = (p: WebProduct) => p.webPrice ?? p.productPrice
 const money = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
 
 const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
-/** Precio con descuento, redondeado hacia arriba a centenas (como el resto de los precios). */
-function discounted(regular: number, pct: number): number | null {
-  const price = Math.ceil(Math.round(regular * (100 - pct)) / 10000) * 100
-  return price > 0 && price < regular ? price : null
+/** Número que se puede escribir de a poco: `live` avisa en cada tecla; si no, al salir o con Enter. */
+function NumberField({ value, onCommit, live, ...props }: {
+  value: number | null
+  onCommit: (value: number | null) => void
+  live?: boolean
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'>) {
+  const [text, setText] = useState<string | null>(null) // null = no se está escribiendo
+  const parse = (t: string) => { const n = parseFloat(t); return Number.isFinite(n) ? n : null }
+  return (
+    <input className="input" type="number" {...props} value={text ?? value ?? ''}
+      onChange={e => { setText(e.target.value); if (live) onCommit(parse(e.target.value)) }}
+      onBlur={() => { if (text !== null && !live) onCommit(parse(text)); setText(null) }}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }} />
+  )
 }
 
 /** Productos de una promoción: buscador para elegirlos y precio de oferta de cada uno. */
-export default function BannerProductsPicker({ products, categories, value, showPhotos, onChange }: Props) {
+export default function BannerProductsPicker({ products, categories, value, showPhotos, general, onChange: onChangeAll }: Props) {
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState<number | null>(null)
-  const [pct, setPct] = useState('')
 
   const byId = useMemo(() => new Map(products.map(p => [p.productId, p])), [products])
+  const regularOf = (id: number) => { const p = byId.get(id); return p && regularPrice(p) }
+  const onChange = (offers: WebBannerProductOffer[]) => onChangeAll(offers, general)
   const selected = new Set(value.map(o => o.productId))
 
   // Pueden salir con foto en el banner los que tienen stock y foto; salen los primeros
@@ -55,7 +69,10 @@ export default function BannerProductsPicker({ products, categories, value, show
   const addable = results.filter(p => !selected.has(p.productId))
 
   function add(list: WebProduct[]) {
-    onChange([...value, ...list.map(p => ({ productId: p.productId, offerPrice: null }))])
+    onChange([...value, ...list.map(p => {
+      const o = { productId: p.productId, offerPrice: null }
+      return general !== null ? withGeneral(o, general, regularPrice(p)) : o
+    })])
   }
 
   function toggle(p: WebProduct) {
@@ -63,13 +80,18 @@ export default function BannerProductsPicker({ products, categories, value, show
     else add([p])
   }
 
-  function applyPct() {
-    const n = parseFloat(pct)
-    if (!(n > 0 && n < 100)) return
-    onChange(value.map(o => {
-      const p = byId.get(o.productId)
-      return p ? { ...o, offerPrice: discounted(regularPrice(p), n) } : o
-    }))
+  function setGeneral(n: number | null) {
+    if (isValidPct(n)) onChangeAll(changeGeneral(value, general, n, regularOf), n)
+  }
+
+  const replace = (offer: WebBannerProductOffer) =>
+    onChange(value.map(o => o.productId === offer.productId ? offer : o))
+
+  // Los que ya no están publicados no cuentan: no se ven en la promoción
+  const pending = value.filter(o => o.offerPrice === null && byId.has(o.productId))
+
+  function applyToPending(pct: number) {
+    onChange(value.map(o => pending.includes(o) ? withGeneral(o, pct, regularOf(o.productId)!) : o))
   }
 
   return (
@@ -101,16 +123,30 @@ export default function BannerProductsPicker({ products, categories, value, show
 
       {value.length > 0 && (
         <>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '10px 0 6px' }}>
-            <input className="input" type="number" min={1} max={99} style={{ width: 80 }} value={pct}
-              onChange={e => setPct(e.target.value)} placeholder="%" />
-            <button type="button" className="btn btn-ghost btn-sm" onClick={applyPct}
-              disabled={!(parseFloat(pct) > 0 && parseFloat(pct) < 100)}>
-              Aplicar % de descuento a todos
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange(value.map(o => ({ ...o, offerPrice: null })))}>
-              Sin descuento
-            </button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '10px 0 4px' }}>
+            <label className="label" htmlFor="banner-general-pct" style={{ margin: 0 }}>Descuento general</label>
+            <NumberField id="banner-general-pct" min={1} max={99} style={{ width: 76 }} placeholder="Ej: 20" value={general} onCommit={setGeneral} />
+            <span>%</span>
+            {value.some(o => o.offerPrice !== null) && (
+              <button type="button" className="btn btn-ghost btn-sm"
+                onClick={() => onChangeAll(value.map(o => ({ productId: o.productId, offerPrice: null })), null)}>
+                Quitar todos
+              </button>
+            )}
+          </div>
+          <p className="field-hint" style={{ margin: '0 0 8px' }}>
+            Lo toman solos los productos que agregues. Si le ponés otro % o precio a uno en la lista, ese queda con el suyo.
+            Cuando cambia el precio normal, la oferta se recalcula sola (salvo que hayas puesto el precio a mano).
+          </p>
+          <div role="status" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, fontWeight: 600, marginBottom: 10, color: pending.length > 0 ? 'var(--color-danger)' : 'var(--color-success, #15803d)' }}>
+            {pending.length > 0
+              ? `⚠️ ${pending.length} de ${value.length} sin descuento`
+              : `✅ ${value.length === 1 ? 'El producto tiene' : `Los ${value.length} productos tienen`} descuento`}
+            {pending.some(o => !o.general) && general !== null && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => applyToPending(general)}>
+                Aplicar el {general}%
+              </button>
+            )}
           </div>
           {showPhotos && <BannerPhotoMap candidates={candidates} onSwap={swap} />}
           {showPhotos && (
@@ -119,7 +155,7 @@ export default function BannerProductsPicker({ products, categories, value, show
               Con ⬆ el producto pasa a la bola grande. Todos aparecen en la página de la promoción.
             </p>
           )}
-          <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+          <div style={{ maxHeight: 340, overflowY: 'auto' }}>
             {value.map(o => {
               const p = byId.get(o.productId)
               const regular = p ? regularPrice(p) : 0
@@ -127,30 +163,46 @@ export default function BannerProductsPicker({ products, categories, value, show
               const photo = index < MAX_PHOTOS ? index + 1 : 0
               const invalid = p !== undefined && o.offerPrice !== null && !(o.offerPrice > 0 && o.offerPrice < regular)
               return (
-                <div key={o.productId} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--color-border)' }}>
-                  <div style={{ flex: 1, fontSize: 13, lineHeight: 1.25 }}>
+                <div key={o.productId} style={{ padding: '6px 0 6px 6px', borderTop: '1px solid var(--color-border)', borderLeft: `3px solid ${p && o.offerPrice === null ? 'var(--color-danger)' : 'transparent'}` }}>
+                  <div style={{ fontSize: 13, lineHeight: 1.25 }}>
                     {photo > 0 && <strong title="Sale con foto en el banner">📷 {photo} · </strong>}
                     {p?.productName ?? `Producto #${o.productId} (ya no está publicado)`}
                     {p && (
                       <small className="muted" style={{ display: 'block' }}>
                         Normal {money(regular)}
-                        {o.offerPrice !== null && !invalid && ` · -${Math.round((1 - o.offerPrice / regular) * 100)}%`}
                         {p.offerPrice !== null && p.offerPrice !== o.offerPrice &&
                           ` · hoy tiene oferta a ${money(p.offerPrice)}${p.offerTo ? ` hasta el ${formatDate(p.offerTo)}` : ''}`}
                       </small>
                     )}
-                    {invalid && <small style={{ color: 'var(--color-danger)' }}>Tiene que ser menor al precio normal.</small>}
                   </div>
-                  <input className="input" type="number" min={0} step={100} style={{ width: 110 }} placeholder="Sin oferta"
-                    value={o.offerPrice ?? ''}
-                    onChange={e => onChange(value.map(x => x.productId === o.productId
-                      ? { ...x, offerPrice: e.target.value !== '' ? parseFloat(e.target.value) : null } : x))} />
-                  {o.productId !== firstId && (!showPhotos || index >= 0) && (
-                    <button type="button" className="btn btn-ghost btn-sm" title="Poner en la bola grande (cambia de lugar con el que está ahí)"
-                      onClick={() => swap(o.productId, firstId)}>⬆</button>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginTop: 4 }}>
+                    {p && (
+                      <>
+                        <NumberField live min={1} max={99} style={{ width: 66 }} placeholder="%" aria-label={`Descuento de ${p.productName}`}
+                          value={shownPct(o, regular)} onCommit={n => replace(withPct(o, n, general, regular))} />
+                        <span style={{ fontSize: 13 }}>% &nbsp;$</span>
+                        <NumberField live min={0} step={100} style={{ width: 92 }} placeholder="Precio" aria-label={`Precio de oferta de ${p.productName}`}
+                          value={o.offerPrice} onCommit={n => replace(withPrice(o, n, general, regular))} />
+                        {general !== null && !o.general && (
+                          <button type="button" className="btn btn-ghost btn-sm" title={`Volver al descuento general (${general}%)`}
+                            onClick={() => replace(withGeneral(o, general, regular))}>↺ {general}%</button>
+                        )}
+                      </>
+                    )}
+                    <span style={{ flex: 1 }} />
+                    {o.productId !== firstId && (!showPhotos || index >= 0) && (
+                      <button type="button" className="btn btn-ghost btn-sm" title="Poner en la bola grande (cambia de lugar con el que está ahí)"
+                        onClick={() => swap(o.productId, firstId)}>⬆</button>
+                    )}
+                    <button type="button" className="btn btn-ghost btn-sm" title="Quitar de la promoción"
+                      onClick={() => onChange(value.filter(x => x.productId !== o.productId))}>✕</button>
+                  </div>
+                  {invalid && <small style={{ color: 'var(--color-danger)' }}>Tiene que ser menor al precio normal.</small>}
+                  {p && o.offerPrice === null && (
+                    <small style={{ color: 'var(--color-danger)' }}>
+                      {o.pct != null ? `Con ${o.pct}% y el redondeo a centenas queda igual: poné el precio a mano.` : 'Sin descuento'}
+                    </small>
                   )}
-                  <button type="button" className="btn btn-ghost btn-sm" title="Quitar de la promoción"
-                    onClick={() => onChange(value.filter(x => x.productId !== o.productId))}>✕</button>
                 </div>
               )
             })}

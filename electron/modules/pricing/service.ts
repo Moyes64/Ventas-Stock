@@ -3,6 +3,7 @@ import { localToday } from '../../lib/date'
 import { FinanceRepository } from '../finance/repository'
 import type { FeePaymentMethod } from '../finance/types'
 import { ProductRepository } from '../catalog/repository'
+import { refreshCampaignPrices } from '../web-catalog/campaign-prices'
 import { PricingRepository } from './repository'
 import type { ProductForPricing, ProductSalesMix } from './repository'
 import type {
@@ -60,7 +61,7 @@ export class PricingService {
   private readonly financeRepo: FinanceRepository
   private readonly productRepo: ProductRepository
 
-  constructor(db: Database) {
+  constructor(private readonly db: Database) {
     this.repo = new PricingRepository(db)
     this.financeRepo = new FinanceRepository(db)
     this.productRepo = new ProductRepository(db)
@@ -349,5 +350,6 @@ export class PricingService {
       product.cost > 0 ? round2((precio / (1 + ivaPct / 100) / product.cost - 1) * 100) : product.gainPercent
 
     this.productRepo.update(productId, { price: precio, gainPercent })
+    refreshCampaignPrices(this.db)
   }
 }
