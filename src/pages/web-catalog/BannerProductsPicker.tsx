@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { WebBannerProductOffer, WebCategory, WebProduct } from '../../types/ipc'
 import { formatDate } from '../../lib/date'
+import BannerPhotoMap, { MAX_PHOTOS } from './BannerPhotoMap'
 
 interface Props {
   products: WebProduct[]
@@ -10,9 +11,6 @@ interface Props {
   showPhotos: boolean
   onChange: (value: WebBannerProductOffer[]) => void
 }
-
-/** Fotos que entran en el banner: igual que banners.php y SPOTS en la web */
-const MAX_PHOTOS = 8
 
 const regularPrice = (p: WebProduct) => p.webPrice ?? p.productPrice
 const money = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
@@ -34,13 +32,21 @@ export default function BannerProductsPicker({ products, categories, value, show
   const byId = useMemo(() => new Map(products.map(p => [p.productId, p])), [products])
   const selected = new Set(value.map(o => o.productId))
 
-  // Los que salen con foto en el banner: en orden, salteando los que no tienen stock o foto
-  const withPhoto = showPhotos
-    ? value.map(o => o.productId).filter(id => {
-        const p = byId.get(id)
-        return p && p.productStock > 0 && p.images.length > 0
-      }).slice(0, MAX_PHOTOS)
+  // Pueden salir con foto en el banner los que tienen stock y foto; salen los primeros
+  const candidates = showPhotos
+    ? value.flatMap(o => {
+        const p = byId.get(o.productId)
+        return p && p.productStock > 0 && p.images.length > 0 ? [p] : []
+      })
     : []
+  const firstId = candidates[0]?.productId ?? value[0]?.productId
+
+  /** Intercambia dos productos; los demás conservan su lugar (y su bola) */
+  function swap(id: number, otherId: number) {
+    const a = value.find(o => o.productId === id)
+    const b = value.find(o => o.productId === otherId)
+    if (a && b) onChange(value.map(o => o === a ? b : o === b ? a : o))
+  }
 
   const results = products.filter(p =>
     (categoryId === null || p.webCategoryId === categoryId) &&
@@ -106,17 +112,19 @@ export default function BannerProductsPicker({ products, categories, value, show
               Sin descuento
             </button>
           </div>
+          {showPhotos && <BannerPhotoMap candidates={candidates} onSwap={swap} />}
           {showPhotos && (
             <p className="field-hint" style={{ margin: '0 0 6px' }}>
-              Los que tienen 📷 salen con foto en el banner (hasta {MAX_PHOTOS}). Para elegir otro, tocá ⬆:
-              pasa al primer lugar, que es la foto más grande. Todos los productos aparecen en la página de la promoción.
+              Los que tienen 📷 salen con foto en el banner (hasta {MAX_PHOTOS}), con el número de su bola.
+              Con ⬆ el producto pasa a la bola grande. Todos aparecen en la página de la promoción.
             </p>
           )}
           <div style={{ maxHeight: 260, overflowY: 'auto' }}>
-            {value.map((o, i) => {
+            {value.map(o => {
               const p = byId.get(o.productId)
               const regular = p ? regularPrice(p) : 0
-              const photo = withPhoto.indexOf(o.productId) + 1
+              const index = candidates.findIndex(c => c.productId === o.productId)
+              const photo = index < MAX_PHOTOS ? index + 1 : 0
               const invalid = p !== undefined && o.offerPrice !== null && !(o.offerPrice > 0 && o.offerPrice < regular)
               return (
                 <div key={o.productId} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--color-border)' }}>
@@ -137,9 +145,9 @@ export default function BannerProductsPicker({ products, categories, value, show
                     value={o.offerPrice ?? ''}
                     onChange={e => onChange(value.map(x => x.productId === o.productId
                       ? { ...x, offerPrice: e.target.value !== '' ? parseFloat(e.target.value) : null } : x))} />
-                  {i > 0 && (
-                    <button type="button" className="btn btn-ghost btn-sm" title="Poner primero (su foto pasa a ser la más grande del banner)"
-                      onClick={() => onChange([o, ...value.filter(x => x.productId !== o.productId)])}>⬆</button>
+                  {o.productId !== firstId && (!showPhotos || index >= 0) && (
+                    <button type="button" className="btn btn-ghost btn-sm" title="Poner en la bola grande (cambia de lugar con el que está ahí)"
+                      onClick={() => swap(o.productId, firstId)}>⬆</button>
                   )}
                   <button type="button" className="btn btn-ghost btn-sm" title="Quitar de la promoción"
                     onClick={() => onChange(value.filter(x => x.productId !== o.productId))}>✕</button>
