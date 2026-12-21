@@ -535,7 +535,8 @@ export default function WebBannersPage() {
           {form.linkType === 'products' && (
             <>
               <BannerProductsPicker products={products} categories={categories}
-                value={form.productOffers} onChange={v => set('productOffers', v)} />
+                value={form.productOffers} onChange={v => set('productOffers', v)}
+                showPhotos={form.occasion !== '' && !ownImage} />
               <p className="field-hint" style={{ marginTop: -6, marginBottom: 14 }}>
                 El botón abre una página de la tienda con estos productos. Los precios de oferta valen
                 {form.dateTo ? ` hasta el ${formatDate(form.dateTo)}` : ' mientras el banner esté activo (poné "Vigente hasta" para que venzan solos)'}.
@@ -642,7 +643,9 @@ export default function WebBannersPage() {
             </div>
             <span className="field-hint">
               {form.linkType === 'products' && !ownImage
-                ? 'Con una ocasión elegida se ven las fotos de los primeros 8 productos con stock (la 1ª es la más grande); si no, la del primero. Si cargás una imagen propia, se usa solo esa.'
+                ? form.occasion !== ''
+                  ? 'No hace falta cargar nada: el banner muestra las fotos de los productos marcados con 📷 en la lista de arriba. Si cargás una imagen, se ve solo esa.'
+                  : 'Se usa la foto del primer producto con stock. Para mostrar varias fotos, elegí arriba una Ocasión (Navidad, Reyes, etc.).'
                 : form.linkType === 'product' && !ownImage
                 ? (productImage ? 'Se usa la primera imagen del producto en el catálogo web.' : 'El producto no tiene imágenes en el catálogo web.')
                 : 'Se muestra cuadrada a la izquierda. Sin imagen, el banner es solo texto.'}

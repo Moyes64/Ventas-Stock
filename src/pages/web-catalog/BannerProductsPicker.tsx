@@ -6,8 +6,13 @@ interface Props {
   products: WebProduct[]
   categories: WebCategory[]
   value: WebBannerProductOffer[]
+  /** Con ocasión y sin imagen propia: el banner lleva las fotos de los primeros productos */
+  showPhotos: boolean
   onChange: (value: WebBannerProductOffer[]) => void
 }
+
+/** Fotos que entran en el banner: igual que banners.php y SPOTS en la web */
+const MAX_PHOTOS = 8
 
 const regularPrice = (p: WebProduct) => p.webPrice ?? p.productPrice
 const money = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`
@@ -21,13 +26,21 @@ function discounted(regular: number, pct: number): number | null {
 }
 
 /** Productos de una promoción: buscador para elegirlos y precio de oferta de cada uno. */
-export default function BannerProductsPicker({ products, categories, value, onChange }: Props) {
+export default function BannerProductsPicker({ products, categories, value, showPhotos, onChange }: Props) {
   const [search, setSearch] = useState('')
   const [categoryId, setCategoryId] = useState<number | null>(null)
   const [pct, setPct] = useState('')
 
   const byId = useMemo(() => new Map(products.map(p => [p.productId, p])), [products])
   const selected = new Set(value.map(o => o.productId))
+
+  // Los que salen con foto en el banner: en orden, salteando los que no tienen stock o foto
+  const withPhoto = showPhotos
+    ? value.map(o => o.productId).filter(id => {
+        const p = byId.get(id)
+        return p && p.productStock > 0 && p.images.length > 0
+      }).slice(0, MAX_PHOTOS)
+    : []
 
   const results = products.filter(p =>
     (categoryId === null || p.webCategoryId === categoryId) &&
@@ -93,14 +106,22 @@ export default function BannerProductsPicker({ products, categories, value, onCh
               Sin descuento
             </button>
           </div>
+          {showPhotos && (
+            <p className="field-hint" style={{ margin: '0 0 6px' }}>
+              Los que tienen 📷 salen con foto en el banner (hasta {MAX_PHOTOS}). Para elegir otro, tocá ⬆:
+              pasa al primer lugar, que es la foto más grande. Todos los productos aparecen en la página de la promoción.
+            </p>
+          )}
           <div style={{ maxHeight: 260, overflowY: 'auto' }}>
             {value.map((o, i) => {
               const p = byId.get(o.productId)
               const regular = p ? regularPrice(p) : 0
+              const photo = withPhoto.indexOf(o.productId) + 1
               const invalid = p !== undefined && o.offerPrice !== null && !(o.offerPrice > 0 && o.offerPrice < regular)
               return (
                 <div key={o.productId} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '4px 0', borderTop: '1px solid var(--color-border)' }}>
                   <div style={{ flex: 1, fontSize: 13, lineHeight: 1.25 }}>
+                    {photo > 0 && <strong title="Sale con foto en el banner">📷 {photo} · </strong>}
                     {p?.productName ?? `Producto #${o.productId} (ya no está publicado)`}
                     {p && (
                       <small className="muted" style={{ display: 'block' }}>
