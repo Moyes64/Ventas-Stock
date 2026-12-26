@@ -48,7 +48,7 @@ const PREVIEW = { bg: '#ffffff', border: '#e8d5b0', text: '#23487f', accent: '#e
 type OccasionInfo = { label: string; emoji: string; hint: string; title: string; badge: string }
 const OCCASIONS: Record<Exclude<WebBannerOccasion, ''>, OccasionInfo> = {
   navidad: { label: 'Navidad', emoji: '🎅', hint: 'Hasta 7 fotos de los productos como bolas del arbolito en movimiento, con lucecitas y muérdago', title: '¡Llegó la Navidad a Pandora Box!', badge: 'Ofertas de Navidad' },
-  reyes:   { label: 'Reyes', emoji: '👑', hint: 'Hasta 7 fotos de los productos colgadas de un hilo dorado, con corona', title: '¡Se vienen los Reyes Magos!', badge: 'Ofertas de Reyes' },
+  reyes:   { label: 'Reyes', emoji: '👑', hint: 'Hasta 7 fotos de los productos como bolas colgantes, con lucecitas y muérdago', title: '¡Se vienen los Reyes Magos!', badge: 'Ofertas de Reyes' },
   nino:    { label: 'Día del Niño', emoji: '🎈', hint: 'Fotos en círculos, con globos', title: '¡Feliz Día del Niño!', badge: 'Día del Niño' },
   madre:   { label: 'Día de la Madre', emoji: '🌷', hint: 'Fotos en círculos, con una flor', title: 'Un regalo para mamá', badge: 'Día de la Madre' },
   padre:   { label: 'Día del Padre', emoji: '👔', hint: 'Fotos en círculos, con un moño', title: 'Un regalo para papá', badge: 'Día del Padre' },
