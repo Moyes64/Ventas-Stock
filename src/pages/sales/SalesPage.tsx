@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { sales, printing, systemParams, mail, reporting } from '../../lib/ipc'
+import { sales, printing, mail, reporting } from '../../lib/ipc'
 import { localToday, formatDate, formatDateTime } from '../../lib/date'
 import type { Sale, ExchangeDifference } from '../../types/ipc'
 import { useConfirm } from '../../hooks/useConfirm'

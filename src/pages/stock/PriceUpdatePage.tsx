@@ -24,13 +24,6 @@ interface Row {
 
 type Step = 'setup' | 'review' | 'done'
 
-const SOURCE_LABELS: Record<Exclude<MatchSource, null>, { label: string; cls: string }> = {
-  barcode: { label: '📊 Código barras', cls: 'badge--success' },
-  sku:     { label: '🔗 Código proveedor', cls: 'badge--info' },
-  name:    { label: '🔤 Nombre similar', cls: 'badge--warning' },
-  manual:  { label: '✋ Manual', cls: 'badge--warning' },
-}
-
 function round2(n: number): number {
   return Math.round(n * 100) / 100
 }

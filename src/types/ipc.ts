@@ -798,6 +798,14 @@ export interface SyncConfig {
   intervalMinutes: number
 }
 
+/** Resultado de traer las órdenes de la web (igual que en electron/modules/sync/types.ts) */
+export interface PullResult {
+  success: boolean
+  ordersProcessed: number
+  errors: string[]
+  timestamp: string
+}
+
 export interface SyncResult {
   success: boolean
   timestamp: string

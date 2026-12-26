@@ -6,7 +6,7 @@ import PrincipalPcSection from './PrincipalPcSection'
 const electron = (window as Window & { electron?: {
   csr?: {
     generate: (i: unknown) => Promise<{ success: boolean; csrPem?: string; csrPath?: string; keyPath?: string; error?: string }>
-    importCert: () => Promise<{ success: boolean; certPath?: string; error?: string }>
+    importCert: (ambiente: SystemParams['ambienteArca']) => Promise<{ success: boolean; certPath?: string; error?: string }>
   }
 } }).electron
 
@@ -59,7 +59,7 @@ export default function SystemParamsPage() {
     })
   }, [])
 
-  function set(field: keyof SystemParams, value: string) {
+  function set(field: keyof SystemParams, value: string | number) {
     setSaveMsg(null)
     setSaveErr(null)
     setForm(prev => ({ ...prev, [field]: value }))

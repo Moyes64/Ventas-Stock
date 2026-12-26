@@ -241,7 +241,7 @@ export default function WebOrdersPage() {
             {tab === 'pending' ? '📭' : '📬'}
           </div>
           <p style={{ fontSize: '15px', marginBottom: '8px' }}>
-            {tab === 'pending'
+            {loading && allOrders.length === 0 ? 'Cargando órdenes…' : tab === 'pending'
               ? 'No hay órdenes pendientes'
               : tab === 'notified' ? 'No hay pedidos esperando entrega' : 'No hay pedidos entregados'}
           </p>
