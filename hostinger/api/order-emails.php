@@ -17,6 +17,12 @@ const STORE_HOURS    = 'Lunes a viernes de 10 a 13 y de 16 a 20 · Sábados de 1
 const STORE_WHATSAPP = '11 6008-2033';
 const STORE_WHATSAPP_LINK = 'https://wa.me/5491160082033';
 
+// Cierre del local por vacaciones (hora de Argentina): los mails que salen entre
+// estas fechas avisan desde cuándo se entrega. Mismo aviso en la tienda web:
+// components/ClosureNotice.tsx (pandorabox-web).
+const CLOSURE_FROM   = '2026-12-30 00:00:00';
+const CLOSURE_UNTIL  = '2027-01-04 00:00:00';
+
 function orderEmailMoney(float $n): string {
     return '$ ' . number_format($n, 2, ',', '.');
 }
@@ -105,6 +111,15 @@ function buildOrderConfirmationHtml(array $order, array $items): string {
             . '<p style="margin:0 0 6px">Estamos preparando tu pedido. <strong>Te avisamos por mail cuando esté listo '
             . 'para retirar</strong>: por favor no te acerques antes de recibir ese aviso.</p>'
             . '<p style="margin:0">' . STORE_ADDRESS . '<br>' . STORE_HOURS . '</p>';
+    }
+
+    $now = argentinaNow();
+    if ($now >= CLOSURE_FROM && $now < CLOSURE_UNTIL) {
+        $what = $order['delivery_type'] === 'shipping' ? 'se despachará' : 'se podrá retirar';
+        $delivery = '<p style="margin:0 0 12px;padding:10px 12px;background:#fff8e6;border:1px solid #e8a020;border-radius:6px">'
+            . '📅 <strong>Local cerrado por vacaciones del 30/12/2026 al 03/01/2027.</strong> '
+            . 'Tu pedido ' . $what . ' <strong>recién a partir del lunes 04/01/2027</strong>.</p>'
+            . $delivery;
     }
 
     return '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">'
