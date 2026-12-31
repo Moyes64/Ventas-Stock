@@ -99,6 +99,8 @@ export default function WebBannersPage() {
   const [imageUrl, setImageUrl]     = useState<string | null>(null)
   const [saving, setSaving]         = useState(false)
   const [error, setError]           = useState<string | null>(null)
+  // Formulario tal como se grabó: mientras no se toque nada, se avisa que quedó guardado
+  const [savedForm, setSavedForm]   = useState<typeof EMPTY_FORM | null>(null)
   const [confirmPending, setConfirmPending] = useState(false)
   const [publishMsg, setPublishMsg] = useState<string | null>(null)
   const [publishing, setPublishing] = useState(false)
@@ -206,7 +208,7 @@ export default function WebBannersPage() {
     const { offers, general } = readOffers(b.productOffers, regularOf)
     setConfirmPending(false)
     setEditing(b)
-    setForm({
+    const next: typeof EMPTY_FORM = {
       title: b.title,
       subtitle: b.subtitle,
       badge: b.badge,
@@ -228,8 +230,10 @@ export default function WebBannersPage() {
       dateTo: b.dateTo ?? '',
       active: b.active,
       sortOrder: b.sortOrder,
-    })
+    }
+    setForm(next)
     setError(null)
+    return next
   }
 
   function cancelEdit() {
@@ -286,7 +290,7 @@ export default function WebBannersPage() {
       })
       await load()
       // Queda abierto en edición para poder cargarle la imagen al recién creado.
-      startEdit(saved)
+      setSavedForm(startEdit(saved))
     } catch (err) {
       setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Error al guardar')
     } finally {
@@ -339,6 +343,7 @@ export default function WebBannersPage() {
   const hasLink = form.linkType !== 'none'
   const previewTextOnly = !imageUrl && !(hasLink && form.showButton && form.buttonText)
   const occasion = form.occasion ? OCCASIONS[form.occasion] : null
+  const savedStatus = editing && savedForm === form ? bannerStatus(editing, today).label : null
 
   return (
     <div className="page">
@@ -703,6 +708,14 @@ export default function WebBannersPage() {
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmPending(false)}>Volver a revisar</button>
               </div>
             </div>
+          )}
+          {savedStatus && !saving && !confirmPending && (
+            <p className="success" role="status">
+              ✅ Guardado correctamente.
+              {savedStatus === 'Inactivo' && ' Está inactivo: no se va a ver en la web hasta que tildes "Banner activo" y guardes.'}
+              {savedStatus === 'Programado' && ` Se va a ver en la web desde el ${formatDate(form.dateFrom)}.`}
+              {savedStatus === 'Vencido' && ' Ojo: la fecha "Vigente hasta" ya pasó, así que no se ve en la web.'}
+            </p>
           )}
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button className="btn btn-primary" onClick={handleSaveClick} disabled={saving}>
