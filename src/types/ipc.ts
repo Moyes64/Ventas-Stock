@@ -356,6 +356,14 @@ export interface SearchAnalyticsReport {
   giftBuckets?: SearchBucketCount[]
 }
 
+/** Juego del catálogo sugerido por clientes en la web */
+export interface GameSuggestion {
+  productId: number
+  game: string
+  count: number
+  lastAt: string
+}
+
 export interface RankingItem {
   productId: number
   productName: string
@@ -637,7 +645,7 @@ export interface WebProduct {
 export type WebBannerTheme = 'gold' | 'navy'
 export type WebBannerLinkType = 'none' | 'product' | 'products' | 'category' | 'url'
 /** Ocasión del banner: define colores y adornos en la web ('' = banner común) */
-export type WebBannerOccasion = '' | 'navidad' | 'reyes' | 'nino' | 'madre' | 'padre' | 'ofertas'
+export type WebBannerOccasion = '' | 'navidad' | 'reyes' | 'nino' | 'madre' | 'padre' | 'verano' | 'ofertas'
 
 /** Producto elegido para un banner de campaña; offerPrice null = va a su precio actual */
 export interface WebBannerProductOffer {

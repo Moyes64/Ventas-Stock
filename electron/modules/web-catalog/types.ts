@@ -96,7 +96,7 @@ export interface SaveWebCategoryInput {
 export type WebBannerTheme = 'gold' | 'navy'
 export type WebBannerLinkType = 'none' | 'product' | 'products' | 'category' | 'url'
 /** Ocasión del banner: define colores y adornos en la web ('' = banner común) */
-export type WebBannerOccasion = '' | 'navidad' | 'reyes' | 'nino' | 'madre' | 'padre' | 'ofertas'
+export type WebBannerOccasion = '' | 'navidad' | 'reyes' | 'nino' | 'madre' | 'padre' | 'verano' | 'ofertas'
 
 /** Producto elegido para un banner de campaña; offerPrice null = va a su precio actual */
 export interface WebBannerProductOffer {

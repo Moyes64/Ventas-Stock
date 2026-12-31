@@ -17,3 +17,11 @@ export interface SearchAnalyticsReport {
   /** Estampillas de categoría de regalo; ausente si search-logs.php es anterior a esa versión */
   giftBuckets?: SearchBucketCount[]
 }
+
+/** Juego del catálogo sugerido por clientes en la web */
+export interface GameSuggestion {
+  productId: number
+  game: string
+  count: number
+  lastAt: string
+}

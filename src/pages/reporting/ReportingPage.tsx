@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { reporting, searchAnalytics, suppliers, stock } from '../../lib/ipc'
 import { localToday, localFirstOfMonth, localCurrentMonth, formatDate } from '../../lib/date'
-import type { DailySummaryReport, RankingItem, PurchasesReport, IncompleteEntry, Supplier, SalesSummary, SearchAnalyticsReport } from '../../types/ipc'
+import type { DailySummaryReport, RankingItem, PurchasesReport, IncompleteEntry, Supplier, SalesSummary, SearchAnalyticsReport, GameSuggestion } from '../../types/ipc'
 import { useHiddenOptions } from '../../context/HiddenOptionsContext'
 import { PieChart, PIE_COLORS as COLORS } from '../../components/charts/PieChart'
 import { LineChart, type LineChartSeries } from '../../components/charts/LineChart'
@@ -212,6 +212,8 @@ export default function ReportingPage() {
   const [searchReport, setSearchReport] = useState<SearchAnalyticsReport | null>(null)
   const [searchLoading, setSearchLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
+  const [suggestions, setSuggestions] = useState<GameSuggestion[] | null>(null)
+  const [suggestionsError, setSuggestionsError] = useState<string | null>(null)
 
   // Purchases (compras por proveedor) state
   const [purchaseDateFrom, setPurchaseDateFrom] = useState(localFirstOfMonth)
@@ -387,16 +389,19 @@ export default function ReportingPage() {
   async function loadSearchReport() {
     setSearchLoading(true)
     setSearchError(null)
+    setSuggestionsError(null)
+    const filters = { dateFrom: searchDateFrom, dateTo: searchDateTo, includeInternal: includeInternalSearches }
+    // Aparte: si falla (ej. falta subir suggestions.php), las búsquedas se muestran igual
+    const suggestionsLoad = searchAnalytics.getSuggestions(filters).then(setSuggestions, (err: unknown) => {
+      setSuggestions(null)
+      setSuggestionsError(err instanceof Error ? err.message : 'Error al cargar las sugerencias')
+    })
     try {
-      const data = await searchAnalytics.getReport({
-        dateFrom: searchDateFrom,
-        dateTo: searchDateTo,
-        includeInternal: includeInternalSearches,
-      })
-      setSearchReport(data)
+      setSearchReport(await searchAnalytics.getReport(filters))
     } catch (err) {
       setSearchError(err instanceof Error ? err.message : 'Error al cargar las búsquedas de clientes')
     } finally {
+      await suggestionsLoad
       setSearchLoading(false)
     }
   }
@@ -900,6 +905,32 @@ export default function ReportingPage() {
                 </>
               )}
             </>
+          )}
+
+          {!searchLoading && (suggestions || suggestionsError) && (
+            <div className="pie-wrapper">
+              <h3 className="pie-title">💡 Juegos sugeridos por clientes</h3>
+              {suggestionsError && <p className="error">No se pudieron traer las sugerencias: {suggestionsError}</p>}
+              {suggestions?.length === 0 && <p className="empty-row">Sin sugerencias para el período seleccionado</p>}
+              {suggestions && suggestions.length > 0 && (
+                <div className="table-container">
+                  <table className="table">
+                    <thead>
+                      <tr><th>Juego</th><th>Veces</th><th>Última vez</th></tr>
+                    </thead>
+                    <tbody>
+                      {suggestions.map(s => (
+                        <tr key={s.productId}>
+                          <td>{s.game}</td>
+                          <td>{s.count}</td>
+                          <td>{formatDate(s.lastAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

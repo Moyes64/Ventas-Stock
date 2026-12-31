@@ -2,7 +2,7 @@ import type { Database } from 'better-sqlite3'
 import https from 'https'
 import http from 'http'
 import { SyncService } from '../sync/service'
-import type { SearchAnalyticsFilters, SearchAnalyticsReport } from './types'
+import type { SearchAnalyticsFilters, SearchAnalyticsReport, GameSuggestion } from './types'
 
 // Mismo criterio que sync/service.ts: el host de Hostinger tiene un problema
 // de cadena de certificado que hace fallar la verificación TLS por defecto.
@@ -21,7 +21,16 @@ export class SearchAnalyticsService {
     this.syncService = new SyncService(db)
   }
 
-  async getReport(filters: SearchAnalyticsFilters): Promise<SearchAnalyticsReport> {
+  getReport(filters: SearchAnalyticsFilters): Promise<SearchAnalyticsReport> {
+    return this.fetchFromWeb<SearchAnalyticsReport>('search-logs.php', filters)
+  }
+
+  /** Juegos que sugirieron los clientes en la web (suggestions.php). */
+  getSuggestions(filters: SearchAnalyticsFilters): Promise<GameSuggestion[]> {
+    return this.fetchFromWeb<GameSuggestion[]>('suggestions.php', filters)
+  }
+
+  private async fetchFromWeb<T>(file: string, filters: SearchAnalyticsFilters): Promise<T> {
     const config = this.syncService.getConfig()
     if (!config.apiUrl || !config.apiKey) {
       throw new Error('Sync Web no está configurado (falta URL o API key) — configuralo en el menú "Sync Web"')
@@ -33,10 +42,10 @@ export class SearchAnalyticsService {
     if (filters.dateTo) qs.set('dateTo', filters.dateTo)
     if (filters.includeInternal) qs.set('includeInternal', '1')
 
-    return this.fetchReport(config.apiKey, `${baseUrl}/api/search-logs.php?${qs.toString()}`)
+    return this.fetchJson<T>(config.apiKey, `${baseUrl}/api/${file}?${qs.toString()}`)
   }
 
-  private fetchReport(apiKey: string, urlStr: string): Promise<SearchAnalyticsReport> {
+  private fetchJson<T>(apiKey: string, urlStr: string): Promise<T> {
     return new Promise((resolve, reject) => {
       const url = new URL(urlStr)
       const isHttps = url.protocol === 'https:'
@@ -54,7 +63,7 @@ export class SearchAnalyticsService {
         res.on('end', () => {
           if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
             try {
-              resolve(JSON.parse(data) as SearchAnalyticsReport)
+              resolve(JSON.parse(data) as T)
             } catch {
               reject(new Error('Respuesta inválida del servidor'))
             }

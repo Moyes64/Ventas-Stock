@@ -9,4 +9,8 @@ export function registerSearchAnalyticsHandlers(db: Database): void {
   ipcMain.handle('searchAnalytics:getReport', (_event, filters: SearchAnalyticsFilters) => {
     return service.getReport(filters)
   })
+
+  ipcMain.handle('searchAnalytics:getSuggestions', (_event, filters: SearchAnalyticsFilters) => {
+    return service.getSuggestions(filters)
+  })
 }

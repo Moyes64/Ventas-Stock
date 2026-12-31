@@ -31,6 +31,7 @@ import type {
   SalesSummary,
   ExchangeDifference,
   SearchAnalyticsReport,
+  GameSuggestion,
   RankingItem,
   PurchasesReport,
   IncompleteEntry,
@@ -303,6 +304,8 @@ export const reporting = {
 export const searchAnalytics = {
   getReport: (filters: { dateFrom?: string; dateTo?: string; includeInternal?: boolean }) =>
     electron.searchAnalytics.getReport(filters) as Promise<SearchAnalyticsReport>,
+  getSuggestions: (filters: { dateFrom?: string; dateTo?: string; includeInternal?: boolean }) =>
+    electron.searchAnalytics.getSuggestions(filters) as Promise<GameSuggestion[]>,
 }
 
 // Backup

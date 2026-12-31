@@ -52,6 +52,7 @@ const OCCASIONS: Record<Exclude<WebBannerOccasion, ''>, OccasionInfo> = {
   nino:    { label: 'Día del Niño', emoji: '🎈', hint: 'Fotos en círculos, con globos', title: '¡Feliz Día del Niño!', badge: 'Día del Niño' },
   madre:   { label: 'Día de la Madre', emoji: '🌷', hint: 'Fotos en círculos, con una flor', title: 'Un regalo para mamá', badge: 'Día de la Madre' },
   padre:   { label: 'Día del Padre', emoji: '👔', hint: 'Fotos en círculos, con un moño', title: 'Un regalo para papá', badge: 'Día del Padre' },
+  verano:  { label: 'Verano', emoji: '🏖️', hint: 'No sale como banner: es la selección de juegos que abre el botón "Nuestros consejos" de la portada de verano', title: '¿Qué juegos te llevás de vacaciones?', badge: 'Verano en Pandora' },
   ofertas: { label: 'Ofertas (todo el año)', emoji: '🏷️', hint: 'Fotos en círculos, con una etiqueta de descuento', title: 'Semana de ofertas', badge: 'Ofertas' },
 }
 
@@ -166,6 +167,8 @@ export default function WebBannersPage() {
       return {
         ...prev,
         occasion,
+        // Verano es solo una lista de productos (ver OCCASIONS)
+        linkType: occasion === 'verano' ? 'products' : prev.linkType,
         title: suggest(prev.title, before?.title, next?.title),
         badge: suggest(prev.badge, before?.badge, next?.badge),
       }
@@ -425,7 +428,7 @@ export default function WebBannersPage() {
           {(form.title || editing) && (
             <div style={{ marginTop: 24 }}>
               <h3 className="sysparam-section-title">Vista previa</h3>
-              {occasion && <p className="field-hint">En la web: {occasion.hint.toLowerCase()}.</p>}
+              {occasion && <p className="field-hint">{form.occasion === 'verano' ? `${occasion.hint}.` : `En la web: ${occasion.hint.toLowerCase()}.`}</p>}
               <div style={{
                 display: 'flex', gap: 16, alignItems: 'center', padding: 16, borderRadius: 16,
                 background: PREVIEW.bg, border: `1px solid ${PREVIEW.border}`, boxShadow: '0 4px 14px rgba(35, 72, 127, 0.1)', color: PREVIEW.text,
@@ -480,7 +483,7 @@ export default function WebBannersPage() {
               ))}
             </select>
             <span className="field-hint">
-              {occasion ? `${occasion.hint}. Ocupa todo el ancho de la home.` : 'Elegí una fecha especial para sumarle un adorno.'}
+              {occasion ? `${occasion.hint}.${form.occasion === 'verano' ? ' El título y el texto encabezan esa página.' : ' Ocupa todo el ancho de la home.'}` : 'Elegí una fecha especial para sumarle un adorno.'}
             </span>
           </div>
 
@@ -565,7 +568,7 @@ export default function WebBannersPage() {
               <BannerProductsPicker products={products} categories={categories}
                 value={form.productOffers} general={form.generalPct}
                 onChange={(productOffers, generalPct) => setForm(prev => ({ ...prev, productOffers, generalPct }))}
-                showPhotos={form.occasion !== '' && !ownImage} />
+                showPhotos={form.occasion !== '' && form.occasion !== 'verano' && !ownImage} />
               <p className="field-hint" style={{ marginTop: -6, marginBottom: 14 }}>
                 El botón abre una página de la tienda con estos productos. Los precios de oferta valen
                 {form.dateTo ? ` hasta el ${formatDate(form.dateTo)}` : ' mientras el banner esté activo (poné "Vigente hasta" para que venzan solos)'}.
@@ -671,7 +674,9 @@ export default function WebBannersPage() {
               )}
             </div>
             <span className="field-hint">
-              {form.linkType === 'products' && !ownImage
+              {form.occasion === 'verano'
+                ? 'No hace falta: la selección de Verano no usa imagen.'
+                : form.linkType === 'products' && !ownImage
                 ? form.occasion !== ''
                   ? 'No hace falta cargar nada: el banner muestra las fotos de los productos marcados con 📷 en la lista de arriba. Si cargás una imagen, se ve solo esa.'
                   : 'Se usa la foto del primer producto con stock. Para mostrar varias fotos, elegí arriba una Ocasión (Navidad, Reyes, etc.).'

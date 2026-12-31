@@ -48,7 +48,7 @@ interface WebBannerRow {
   in_store: number | null
 }
 
-const OCCASIONS: WebBannerOccasion[] = ['', 'navidad', 'reyes', 'nino', 'madre', 'padre', 'ofertas']
+const OCCASIONS: WebBannerOccasion[] = ['', 'navidad', 'reyes', 'nino', 'madre', 'padre', 'verano', 'ofertas']
 
 // Ocasión y productos de la promoción van en una tabla aparte (EXTRAS_TABLE), que se crea la
 // primera vez que se guarda uno (no en una migración: una migración nueva haría

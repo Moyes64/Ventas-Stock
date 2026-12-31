@@ -142,6 +142,7 @@ const electronAPI = {
   // Search analytics (buscador rápido de pandorabox-web)
   searchAnalytics: {
     getReport: (filters: unknown) => invoke('searchAnalytics:getReport', filters),
+    getSuggestions: (filters: unknown) => invoke('searchAnalytics:getSuggestions', filters),
   },
 
   // Backup
